@@ -1,49 +1,85 @@
 # Tony's Fitness Coach
 
-A local web app for the 8-week block in *Tony's Fitness Coach — Prompt & Training Plan*.
-It runs the parts the doc can only describe: it does the plate math, applies the
+The 8-week block from *Tony's Fitness Coach — Prompt & Training Plan*, as an app that
+runs the parts a document can only describe: it does the plate math, applies the
 progression rules and names which one fired, gates the return-to-run progression on
-next-morning pain, and scores the seven week-8 goals from the logs.
+next-morning pain, and scores the seven week-8 goals from your logs.
 
-**No npm packages.** Storage is SQLite via `node:sqlite`, built into Node 22.
+Two builds, one source of truth. No npm packages anywhere.
 
-## Run it
+| | Phone app (`dist/`) | PC app (`public/`) |
+| --- | --- | --- |
+| Runs | entirely in the browser | browser + `server.mjs` |
+| Storage | IndexedDB, on the phone | SQLite in `data/coach.db` |
+| Offline | yes, completely | needs the PC running |
+| Install | home-screen app | a browser tab |
 
-Double-click **`start.cmd`**, or:
+Both import the same `core/` modules, so the training logic cannot drift between them.
+
+## Put it on your phone
 
 ```
-node server.mjs
+deploy.cmd
 ```
 
-It prints two URLs:
+It signs you into GitHub (one browser popup), creates the repo, and switches on Pages.
+About a minute later the app is at `https://<your-github-user>.github.io/fitness-coach/`.
+
+On the phone: open that link in Chrome → **⋮ → Add to Home screen**. After it installs
+once it opens from the icon, full screen, and **works with no signal at all** — which is
+the point, since a weight room is exactly where signal dies.
+
+A few things worth knowing about that repo:
+
+- It is **public**, because free GitHub Pages requires it. Your *code* is public; your
+  *logs* are not — they never leave the phone.
+- Your filled-in `coach-prompt.txt` is git-ignored. The app ships
+  `coach-prompt.template.txt`, which has your name, age, rank and duty station replaced
+  with `[brackets]`. Fill them in the Claude Project, not in the repo.
+- The app is named "Tony's Fitness Coach" in `app/manifest.webmanifest`. Change that
+  line if you would rather your first name not be on a public page.
+- Every push rebuilds and redeploys, and the tests gate it. Edit `core/plan.mjs`, push,
+  and the app on your phone updates itself next time it has a connection.
+
+### Your data is on the phone, so export it
+
+The logs live in that phone's browser storage and nowhere else. The app asks Android to
+protect them from eviction, but **Plan → Your data → Export backup** is the real
+safety net. Do it at the end of each week. Import on a new phone restores everything.
+
+## Use it on the PC
+
+Double-click **`start.cmd`**, or `node server.mjs`. It prints:
 
 ```
 On this PC:    http://localhost:4178
-On your phone: http://192.168.x.x:4178
+On your phone: http://192.168.1.158:4178
 ```
 
-The phone URL works on the same Wi-Fi. The first time, Windows Firewall will ask —
-allow it on private networks. `Ctrl+C` stops the server; your data stays in
-`data/coach.db`.
+- `/` is the PC app — data in `data/coach.db` on this machine.
+- `/phone` is the phone app, served from here, storing on whatever device opens it.
+  Handy for trying it before deploying, but over plain HTTP Android will not let it
+  install or cache, so it needs the PC on. That is why the real answer is Pages.
+
+The PC app and the phone app keep **separate** data. Move between them with
+export/import; they do not sync.
 
 ### Node
 
-`start.cmd` looks for Node on your PATH, then in a few known locations. You don't
-currently have Node installed system-wide — it's finding the copy bundled with your
-Logitech software at:
+`start.cmd` and `deploy.cmd` look for Node on your PATH, then in known locations. You
+have no system Node, so they find the copy bundled with your Logitech software:
 
 ```
 %LOCALAPPDATA%\Logi\LogiPluginService\PluginHosts\node22\node\node.exe
 ```
 
-That works (v22.23.4, verified), but a Logitech update could move or remove it.
-When you get a chance, install Node 22+ from <https://nodejs.org> and `start.cmd`
-will prefer that instead. Nothing else needs to change.
+That works (v22.23.4, verified) but a Logitech update could remove it. Installing Node
+22+ from <https://nodejs.org> makes both scripts prefer it; nothing else changes.
 
 ## What it does
 
-**Today** — the session for today's weekday, straight from the plan. Each lift shows
-the loading call in the format the prompt specifies, nothing else:
+**Today** — the session for today's weekday. Each lift shows the loading call in the
+format the prompt specifies, nothing else:
 
 ```
 145 lb -> each side: 45 + 5
@@ -52,35 +88,28 @@ pin 70
 25 on the end
 ```
 
-Log a set and it answers with the next set's weight, reps and rest — and makes
-on-the-spot calls: bumps the weight if a set came in at RPE 6 at the top of the range,
-backs off at RPE 9.5+, tells you to drop or swap at pain 4–5, and stops the movement
-at 6+.
+Log a set and it answers with the next set's weight, reps and rest, and makes
+on-the-spot calls: bumps the weight after a set at RPE 6 at the top of the range, backs
+off at RPE 9.5+, tells you to drop or swap at pain 4–5, stops the movement at 6+.
 
-There's also a shorthand box that takes the line you'd say out loud:
+Shorthand takes the line you'd say out loud: `squat 135x10 rpe 7 pain 1`
 
-```
-squat 135x10 rpe 7 pain 1
-```
+**End session** applies the rules, saves each decision as next session's prescription,
+and hands back tracker-ready Daily Log rows to paste into the Claude Project.
 
-**End session** applies the progression rules, saves each decision as next session's
-prescription, and hands back tracker-ready Daily Log rows you can paste into the
-Claude Project.
+**Log** — cardio, daily check-in, week 1 / week 8 tests. After a run it chases you for
+next-morning pain, because the run gate is dead without it.
 
-**Log** — cardio, daily check-in, and the week 1 / week 8 tests. After a run the app
-chases you for next-morning pain, because the run gate can't advance without it.
+**Review** — the seven-point weekly review: bottom line, lifts up/held/dropped with the
+rule that fired, run volume vs. last week and next week's target, pain trend per area,
+bodyweight and waist vs. the cut, progress to each week-8 goal, next week's plan and one
+thing to fix.
 
-**Review** — the seven-point weekly review: bottom line, lifts up/held/dropped with
-the rule that fired, run volume vs. last week and next week's target, pain trend per
-area, bodyweight and waist vs. the cut, progress to each week-8 goal, next week's plan
-and one thing to fix. Arrows move between weeks.
+**Goals** — the seven minimums scored live. Pain and attendance are marked *blocking*:
+miss either and the verdict says the next block changes exercises, not load, regardless
+of the other five.
 
-**Goals** — the seven week-8 minimums scored live. Pain and attendance are marked
-*blocking*: miss either and the verdict says the next block changes exercises, not
-load, regardless of the other five. Export-all-data button dumps JSON.
-
-**Plan** — the whole block as reference: schedule, every session, warm-up, cooldown,
-run progression, tests, pain scale, and a copy button for the coach prompt.
+**Plan** — the whole block as reference, the coach prompt, and your data controls.
 
 ## The rules it enforces
 
@@ -91,43 +120,43 @@ run progression, tests, pain scale, and a copy button for the coach prompt.
 | `GO DOWN` | pain 4–5, form broke, or missed bottom of range twice running | −5–10% |
 | `SWAP` | pain 4+ on the same movement two sessions running | change the movement |
 | `STOP` | pain 6+ | stop that movement, get it checked — no coaching around it |
-| `EARLY DELOAD` | sleep, energy or joint pain trending the wrong way across a week | pull the deload forward |
+| `EARLY DELOAD` | sleep, energy or joint pain trending down across a week | pull the deload forward |
 
-Week 8 holds every weight and cuts sets by ~40%, then retests.
+Week 8 holds every weight, cuts sets ~40%, and retests.
 
-The run gate advances one week only when every run that week came back at 3/10 or
-below the next morning. Otherwise it repeats the week — and the app shows you how far
-behind the calendar your running is.
+The run gate advances one week only when every run that week came back at 3/10 or below
+the next morning. Otherwise it repeats the week, and the app shows how far behind the
+calendar your running is.
 
 ## Files
 
-| File | What's in it |
+| Path | What's in it |
 | --- | --- |
-| `plan.mjs` | the whole 8-week block — sessions, exercises, rep ranges, run progression, tests, goals. **Edit here to change the program.** |
-| `progression.mjs` | the rules engine, plate math, loading calls, shorthand parser |
-| `review.mjs` | weekly review, goal scoring, run gate |
-| `db.mjs` | SQLite schema and queries |
-| `server.mjs` | HTTP server and JSON API |
-| `public/` | the front end (no build step) |
-| `coach-prompt.txt` | the coach prompt, verbatim, for the Claude Project |
-| `selftest.mjs` | `node selftest.mjs` — checks the rules and plate math |
-| `data/coach.db` | your data. Back this file up. |
+| `core/plan.mjs` | the whole block — sessions, rep ranges, run progression, tests, goals. **Edit here to change the program.** |
+| `core/progression.mjs` | rules engine, plate math, loading calls, shorthand parser |
+| `core/analysis.mjs` | weekly review, goal scoring, run gate — pure, over a snapshot |
+| `core/engine.mjs` | today's prescription, the live set call, end-of-session |
+| `app/` | the UI. `local-api.js` runs core on-device; `net-api.js` talks to the server |
+| `app/sw.js` | service worker — what makes it work with no signal |
+| `build.mjs` | assembles `dist/` and `public/` |
+| `icons.mjs` | generates the app icons (a tiny PNG encoder; no image tools needed) |
+| `server.mjs`, `db.mjs` | the PC server and its SQLite adapter |
+| `selftest.mjs` | `node selftest.mjs` — rules and plate math |
+| `selftest-phone.mjs` | `node selftest-phone.mjs` — the built phone app, end to end |
+| `data/coach.db` | PC data. Git-ignored. |
 
 ## Still open (from the doc's own list)
 
-The app can't fill these in for you:
-
 - [ ] Exact profile wording into the prompt
 - [ ] Back / hip / shoulder details — which side, what movements hurt
-- [ ] Clay gym equipment list (safety bar, trap bar, landmine, cables) — this decides
-      which `load` type each exercise uses in `plan.mjs`
+- [ ] Clay gym equipment list — this decides each exercise's `load` type in `plan.mjs`,
+      which is what the weight calls are built from
 - [ ] Book PT with a new provider and fold their exercises into Wednesday
 
-One thing worth knowing: the trap bar is set to a 45 lb bar weight in `plan.mjs`.
-Most trap bars are 45–60 lb. Weigh the one at Clay and change `barWeight` on
-`trap_bar_dl` if it's different, or every deadlift call will be light.
+The trap bar is set to a 45 lb bar in `core/plan.mjs`. Real ones run 45–60 lb. Weigh the
+one at the gym and fix `barWeight` on `trap_bar_dl`, or every deadlift call is light.
 
 ## Not medical advice
 
-Your PT's guidance overrides this app. Pain 6+, sharp, radiating, numbness or
-tingling means stop and get it checked — the app will say so, but it can't examine you.
+Your PT's guidance overrides this app. Pain 6+, sharp, radiating, numbness or tingling
+means stop and get it checked — the app will say so, but it cannot examine you.
