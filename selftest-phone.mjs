@@ -1,0 +1,173 @@
+// Exercises the built phone app (dist/) in Node by shimming IndexedDB.
+// Proves the on-device API gives the same answers as the PC server.
+// Run: node build.mjs && node selftest-phone.mjs
+
+// ---- minimal IndexedDB shim: one database, one object store ----
+const data = new Map();
+
+function later(fn) { setTimeout(fn, 0); }
+
+globalThis.indexedDB = {
+  open() {
+    const req = { result: null, onsuccess: null, onerror: null, onupgradeneeded: null };
+    later(() => {
+      req.result = {
+        objectStoreNames: { contains: () => true },
+        createObjectStore() {},
+        transaction() {
+          const t = { oncomplete: null, onerror: null, onabort: null, error: null };
+          const store = {
+            get(k) {
+              const r = { result: undefined };
+              later(() => { r.result = data.get(k); later(() => t.oncomplete?.()); });
+              return r;
+            },
+            put(v, k) {
+              const r = { result: undefined };
+              later(() => { data.set(k, v); later(() => t.oncomplete?.()); });
+              return r;
+            },
+            delete(k) {
+              const r = { result: undefined };
+              later(() => { data.delete(k); later(() => t.oncomplete?.()); });
+              return r;
+            },
+          };
+          t.objectStore = () => store;
+          return t;
+        },
+      };
+      req.onsuccess?.();
+    });
+    return req;
+  },
+};
+
+const { api } = await import('./dist/api.js');
+
+const ok = (label, cond, extra = '') => {
+  console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}${extra ? '  — ' + extra : ''}`);
+  if (!cond) process.exitCode = 1;
+};
+
+console.log('--- phone build: on-device API ---\n');
+
+// No block yet
+let threw = null;
+try { await api('/api/day'); } catch (e) { threw = e; }
+ok('refuses before a block exists', threw?.code === 'no_block');
+
+await api('/api/block', { startDate: '2026-12-07', startWeight: 212, startWaist: 38.5 });
+const blk = await api('/api/block');
+ok('block saved', blk.block?.start_date === '2026-12-07');
+
+// Monday, week 1 — four top-of-range sets at RPE 7
+const mon = '2026-12-07';
+const day = await api(`/api/day?date=${mon}`);
+ok('Monday is Lower A', day.session.name === 'Lower A', `${day.session.day} ${day.session.name}`);
+ok('week 1 label', day.week === 1 && day.weekLabel.includes('calibrate'));
+
+let last;
+for (let i = 0; i < 4; i++) {
+  last = await api('/api/set', { date: mon, exerciseKey: 'box_squat', weight: 135, reps: 10, rpe: 7, painBack: 1 });
+}
+ok('plate math in the call', last.call.includes('each side'), last.call);
+ok('4th set closes the exercise with GO UP', last.call.includes('GO UP'), last.call);
+
+const sh = await api('/api/shorthand', { line: 'rdl 60x12 rpe 7 pain 1', date: mon });
+ok('shorthand matched', sh.parsed?.exerciseKey === 'db_rdl', sh.call);
+ok('dumbbell call format', sh.call.includes('one in each hand'), sh.call);
+
+const flag = await api('/api/set', { date: mon, exerciseKey: 'pallof', weight: 40, reps: 10, rpe: 6, painBack: 7 });
+ok('pain 7 stops the movement', flag.stop === true, flag.call);
+
+const end = await api('/api/session/end', { date: mon });
+const squat = end.decisions.find((d) => d.exerciseKey === 'box_squat');
+ok('end session: GO UP 135 -> 145', squat.rule === 'GO UP' && squat.to === 145, `${squat.from} -> ${squat.to}`);
+ok('end session: red flag raised', end.redFlags.length === 1, end.redFlags[0]);
+ok('tracker rows produced', end.dailyRows.length === 3, `${end.dailyRows.length} rows`);
+
+// Next Monday should prescribe the new weight
+const nextMon = await api('/api/day?date=2026-12-14');
+const bs = nextMon.exercises.find((e) => e.key === 'box_squat');
+ok('next session prescribes 145', bs.weight === 145 && bs.call.includes('145'), bs.call);
+ok('carries the rule forward', bs.lastDecision === 'GO UP');
+
+// Week 8 deload
+const w8 = await api('/api/day?date=2027-01-25');
+const bs8 = w8.exercises.find((e) => e.key === 'box_squat');
+ok('week 8 is deload', w8.week === 8 && bs8.deloaded === true);
+ok('deload cuts sets 4 -> 3', bs8.sets === 3, `${bs8.sets} sets`);
+
+// Run gate
+for (const [date, mins] of [['2026-12-08', 24], ['2026-12-10', 18], ['2026-12-12', 22]]) {
+  await api('/api/cardio', { date, type: 'run', detail: 'wk1', durationSec: mins * 60 });
+}
+let c = await api('/api/cardio');
+ok('runs awaiting next-morning pain', c.awaitingPain.length === 3);
+for (const r of c.awaitingPain) await api('/api/cardio/pain', { id: r.id, nextMorningPain: 2 });
+c = await api('/api/cardio');
+ok('pain logged, none outstanding', c.awaitingPain.length === 0);
+
+// A 6/10 run must hold the gate
+await api('/api/cardio', { date: '2026-12-09', type: 'run', detail: 'sore', durationSec: 900, nextMorningPain: 6 });
+const rev1 = await api('/api/review?week=1');
+ok('gate holds after a 6/10 run', rev1.cardio.runWeek === 1, `run week ${rev1.cardio.runWeek}`);
+ok('review backs off on a 6+ flare', rev1.bottomLine.verdict === 'back off', rev1.bottomLine.why);
+
+// Check-ins
+for (let d = 7; d <= 12; d++) {
+  await api('/api/checkin', {
+    date: `2026-12-${String(d).padStart(2, '0')}`,
+    bodyweight: 212 - (d - 7) * 0.9, waist: 38.5 - (d - 7) * 0.2,
+    sleepHours: 7, energy: 4, mobilityDone: true,
+    painBack: 2, painHip: 1, painShoulder: 1,
+  });
+}
+const ck = await api('/api/checkin');
+ok('six check-ins, upsert not duplicate', ck.rows.length === 6);
+await api('/api/checkin', { date: '2026-12-07', bodyweight: 211, mobilityDone: true });
+ok('same-day check-in updates', (await api('/api/checkin')).rows.length === 6);
+
+// Tests + goals
+await api('/api/test', { week: 1, testKey: 'row_5k', value: 1385, raw: '23:05' });
+await api('/api/test', { week: 8, testKey: 'row_5k', value: 1322, raw: '22:02' });
+const g = await api('/api/goals');
+const row = g.goals.find((x) => x.key === 'row');
+ok('row goal scored from the tests', row.hit === true, row.actual);
+const pain = g.goals.find((x) => x.key === 'pain');
+ok('pain goal blocked by the 7/10 flare', pain.hit === false, pain.actual);
+ok('blocking miss drives the verdict', g.nextBlock.includes('changes exercises'), g.nextBlock);
+
+const strength = g.goals.find((x) => x.key === 'strength');
+const sq = strength.detail.find((m) => m.key === 'box_squat');
+ok('strength baseline is the settled week-1 weight', sq.start === 135, `baseline ${sq.start}, now ${sq.now}`);
+
+// Review + block review
+const br = await api('/api/block-review');
+ok('block review pairs week 1 and week 8', br.tests.some((t) => t.key === 'row_5k' && t.week1 && t.week8));
+
+// Dashboard, storage, export/import round trip
+const dash = await api('/api/dashboard');
+ok('dashboard counts attendance', dash.attendance.counted >= 1, `${dash.attendance.counted}/48`);
+
+const st = await api('/api/storage');
+ok('storage reports what is held', st.counts.sets === 6, JSON.stringify(st.counts));
+
+const dump = await api('/api/export');
+ok('export carries the data', dump.sessions.length === 1 && dump.checkins.length === 6);
+
+await api('/api/block', { startDate: '2027-03-01' });
+ok('new block clears the old logs', (await api('/api/checkin')).rows.length === 0);
+const imp = await api('/api/import', { doc: dump });
+ok('import restores it', (await api('/api/checkin')).rows.length === 6, imp.summary);
+const after = await api('/api/day?date=2026-12-14');
+ok('imported state still prescribes 145',
+  after.exercises.find((e) => e.key === 'box_squat').weight === 145);
+
+// Persistence across a "reload": new module instance, same database
+const mod2 = await import('./dist/api.js?reload=1');
+const d2 = await mod2.api('/api/block');
+ok('data survives a reload', d2.block?.start_date === '2026-12-07', d2.block?.start_date);
+
+console.log(process.exitCode ? '\nFAILURES above.' : '\nAll phone-build checks passed.');

@@ -1,0 +1,1225 @@
+/* Tony's Fitness Coach — front end. Vanilla JS, no framework. */
+
+// `api` comes from the build: net-api.js talks to the PC server over HTTP,
+// local-api.js runs the same routes on-device against IndexedDB. Same signature.
+import { api, isLocal } from './api.js';
+
+const $ = (s, r = document) => r.querySelector(s);
+const el = (t, props = {}, kids = []) => {
+  const n = document.createElement(t);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === 'class') n.className = v;
+    else if (k === 'html') n.innerHTML = v;
+    else if (k === 'text') n.textContent = v;
+    else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+    else if (v != null && v !== false) n.setAttribute(k, v);
+  }
+  for (const c of [].concat(kids)) if (c != null && c !== false) n.append(c);
+  return n;
+};
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+let toastTimer;
+function toast(msg, kind = '') {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.className = 'toast ' + kind;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, kind === 'stop' ? 9000 : 4200);
+}
+
+const state = { tab: 'today', plan: null, day: null, draft: {}, logTab: 'cardio' };
+const todayISO = () => new Date().toLocaleDateString('en-CA');
+const fmtW = (n) => (n == null ? '—' : (Number.isInteger(n) ? n : Math.round(n * 10) / 10));
+const painClass = (p) => (p == null ? '' : p >= 6 ? 'stop' : p >= 4 ? 'warn' : 'ok');
+
+// ------------------------------------------------------------ shell
+
+$('#tabs').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-tab]');
+  if (!b) return;
+  state.tab = b.dataset.tab;
+  for (const x of $('#tabs').children) x.classList.toggle('active', x === b);
+  render();
+});
+$('#tb-refresh').addEventListener('click', () => render(true));
+
+async function render(force) {
+  const view = $('#view');
+  if (force || !state.plan) {
+    view.innerHTML = '<div class="loading">Loading…</div>';
+    try { state.plan = await api('/api/plan'); } catch (e) { view.innerHTML = ''; view.append(errCard(e)); return; }
+  }
+  try {
+    const fn = { today: viewToday, log: viewLog, review: viewReview, goals: viewGoals, plan: viewPlan }[state.tab];
+    const node = await fn();
+    view.innerHTML = '';
+    view.append(node);
+    window.scrollTo(0, 0);
+  } catch (e) {
+    if (e.data?.code === 'no_block') { view.innerHTML = ''; view.append(await viewStartBlock()); return; }
+    view.innerHTML = ''; view.append(errCard(e));
+  }
+}
+
+function errCard(e) {
+  return el('div', { class: 'card' }, [
+    el('h2', { text: 'Something broke' }),
+    el('p', { class: 'small muted', text: e.message || String(e) }),
+    el('button', { class: 'btn', onclick: () => render(true), text: 'Try again' }),
+  ]);
+}
+
+function setTopbar(title, sub) {
+  $('#tb-title').textContent = title;
+  $('#tb-sub').textContent = sub || '';
+}
+
+// ------------------------------------------------------------ start block
+
+async function viewStartBlock() {
+  setTopbar('Fitness Coach', 'No block started');
+  const wrap = el('div');
+  wrap.append(el('div', { class: 'card' }, [
+    el('h1', { text: 'Start your 8-week block' }),
+    el('p', { class: 'small muted', text: 'Week 1 calibrates, weeks 2–7 build, week 8 deloads and retests. Starting weight and waist are what the cut goal is scored against — put them in now if you have them.' }),
+    field('Start date (a Monday works best)', el('input', { type: 'date', id: 'f-start', value: todayISO() })),
+    el('div', { class: 'grid2' }, [
+      field('Starting weight (lb)', el('input', { type: 'number', id: 'f-weight', inputmode: 'decimal', step: '0.1', placeholder: 'e.g. 212' })),
+      field('Starting waist (in)', el('input', { type: 'number', id: 'f-waist', inputmode: 'decimal', step: '0.1', placeholder: 'e.g. 38' })),
+    ]),
+    el('button', {
+      class: 'btn primary wide', text: 'Start block',
+      onclick: async (ev) => {
+        ev.target.disabled = true;
+        try {
+          await api('/api/block', {
+            startDate: $('#f-start').value,
+            startWeight: $('#f-weight').value,
+            startWaist: $('#f-waist').value,
+          });
+          toast('Block started. Week 1 is calibration — find RPE 7.', 'ok');
+          state.tab = 'today';
+          for (const x of $('#tabs').children) x.classList.toggle('active', x.dataset.tab === 'today');
+          render(true);
+        } catch (e) { toast(e.message, 'stop'); ev.target.disabled = false; }
+      },
+    }),
+  ]));
+  return wrap;
+}
+
+function field(labelText, input) {
+  return el('div', { class: 'field' }, [el('label', { text: labelText }), input]);
+}
+
+// ------------------------------------------------------------ TODAY
+
+async function viewToday() {
+  const [day, dash] = await Promise.all([api('/api/day'), api('/api/dashboard')]);
+  state.day = day;
+  setTopbar(`${day.session.day} — ${day.session.name}`, `${day.weekLabel} · target RPE ${day.targetRpe}`);
+
+  const wrap = el('div');
+
+  // Nudges that actually matter, in priority order.
+  if (dash.awaitingPain.length) {
+    const r = dash.awaitingPain[dash.awaitingPain.length - 1];
+    wrap.append(el('div', { class: 'card tight' }, [
+      el('div', { class: 'callout warn' }, [
+        el('div', { text: `Next-morning pain missing for your run on ${r.date}.` }),
+        el('div', { class: 'small muted', text: 'The run gate cannot advance without it.' }),
+        painScale('gate-pain', null, (v) => {
+          api('/api/cardio/pain', { id: r.id, nextMorningPain: v })
+            .then((res) => { toast(`Logged. Run week ${res.gate.runWeek}.`, 'ok'); render(true); })
+            .catch((e) => toast(e.message, 'stop'));
+        }),
+      ]),
+    ]));
+  }
+  if (!dash.checkinToday) {
+    wrap.append(el('div', { class: 'card tight row' }, [
+      el('span', { class: 'small', text: "No check-in today." }),
+      el('button', { class: 'btn sm', text: 'Log it', onclick: () => { state.tab = 'log'; state.logTab = 'checkin'; syncTabs(); render(); } }),
+    ]));
+  }
+
+  // Header stats
+  wrap.append(el('div', { class: 'card' }, [
+    el('div', { class: 'spread' }, [
+      el('div', {}, [
+        el('h1', { text: `${day.session.name}` }),
+        el('div', { class: 'small muted', text: `${day.session.focus} · ~${day.session.minutes} min` }),
+      ]),
+      el('div', { class: 'row' }, [
+        el('span', { class: 'pill accent', text: `Week ${day.week}/8` }),
+        day.deloadWeek ? el('span', { class: 'pill warn', text: 'Deload' }) : null,
+      ]),
+    ]),
+    el('hr'),
+    el('div', { class: 'grid3 small' }, [
+      stat('Sessions', `${dash.attendance.counted}/48`, dash.attendance.onPace ? 'ok' : ''),
+      stat('Run week', `${dash.runWeek}/8`, dash.behindBy >= 2 ? 'warn' : ''),
+      stat('Goals', `${dash.goals.hits}/7`, dash.goals.hits >= 5 ? 'ok' : ''),
+    ]),
+  ]));
+
+  if (day.session.rest) {
+    wrap.append(el('div', { class: 'card' }, [
+      el('h2', { text: 'Rest day' }),
+      el('p', { class: 'small muted', text: 'Off (church). Optional easy walk. Saturday can move here if it got missed.' }),
+    ]));
+  }
+
+  // Warm-up
+  wrap.append(collapsible(day.warmup.title, el('div', {}, day.warmup.steps.map((s, i) =>
+    checkItem(`warm-${day.date}-${i}`, `${i + 1}. ${s}`)))));
+
+  // Cardio
+  if (day.cardio) {
+    const c = day.cardio;
+    const done = day.cardioLogged.length > 0;
+    wrap.append(el('div', { class: 'card' }, [
+      el('div', { class: 'spread' }, [
+        el('h2', { text: 'Cardio' }),
+        done ? el('span', { class: 'pill ok', text: 'Logged' }) : null,
+      ]),
+      el('div', { class: 'call', text: c.prescription || c.label }),
+      c.behindBy >= 1 ? el('div', { class: 'small muted', text: `Run week ${c.runWeek} of calendar week ${day.week} — ${c.behindBy} behind. ${c.gateRule}` }) : null,
+      el('button', {
+        class: 'btn sm', text: done ? 'Log another' : 'Log this cardio',
+        onclick: () => { state.tab = 'log'; state.logTab = 'cardio'; state.draft.cardioType = c.type; syncTabs(); render(); },
+      }),
+    ]));
+  }
+
+  // Circuit / mobility checklist days
+  if (day.session.checklist) {
+    const body = el('div');
+    if (day.session.rounds > 1) body.append(el('p', { class: 'small muted', text: `${day.session.rounds} rounds.` }));
+    for (let r = 1; r <= (day.session.rounds || 1); r++) {
+      if (day.session.rounds > 1) body.append(el('h3', { text: `Round ${r}` }));
+      day.session.checklist.forEach((item, i) =>
+        body.append(checkItem(`circ-${day.date}-${r}-${i}`, item)));
+    }
+    if (day.session.circuitNote) body.append(el('p', { class: 'small muted', text: day.session.circuitNote }));
+    wrap.append(el('div', { class: 'card' }, [el('h2', { text: day.session.name }), body]));
+  }
+
+  // Lifts
+  if (day.exercises.length) {
+    const lifts = el('div', { class: 'card' }, [el('h2', { text: 'Lifts' })]);
+    if (day.week === 1) {
+      lifts.append(el('p', { class: 'small muted', text: 'Week 1: find the weight that hits the bottom of the rep range at RPE 7 — about 3 reps left in the tank. Log it and the app prescribes from it.' }));
+    }
+    day.exercises.forEach((ex, i) => lifts.append(exerciseCard(ex, day, i === 0 && ex.setsRemaining > 0)));
+    wrap.append(lifts);
+
+    // Shorthand entry
+    wrap.append(el('div', { class: 'card' }, [
+      el('h2', { text: 'Shorthand' }),
+      el('p', { class: 'small muted', text: 'Type a set the way you would tell your coach.' }),
+      el('div', { class: 'row' }, [
+        el('input', { id: 'sh-line', placeholder: 'squat 135x10 rpe 7 pain 1', style: 'flex:1;min-width:180px', autocapitalize: 'off', autocomplete: 'off' }),
+        el('button', {
+          class: 'btn primary', text: 'Log',
+          onclick: async (ev) => {
+            const line = $('#sh-line').value.trim();
+            if (!line) return;
+            ev.target.disabled = true;
+            try {
+              const res = await api('/api/shorthand', { line, date: day.date });
+              if (!res.ok) { toast(res.error, 'warn'); return; }
+              $('#sh-line').value = '';
+              toast(res.call, res.stop ? 'stop' : 'ok');
+              await render(true);
+            } catch (e) { toast(e.message, 'stop'); }
+            finally { ev.target.disabled = false; }
+          },
+        }),
+      ]),
+    ]));
+  }
+
+  // Cooldown
+  wrap.append(collapsible(day.cooldown.title, el('p', { class: 'small', text: day.cooldown.text })));
+
+  // End session
+  if (day.exercises.length || day.session.checklist) {
+    wrap.append(el('div', { class: 'card' }, [
+      el('h2', { text: 'End session' }),
+      el('p', { class: 'small muted', text: 'Applies the progression rules, saves the decisions for next time, and gives you tracker-ready rows.' }),
+      el('button', {
+        class: 'btn primary wide', text: 'End session',
+        onclick: async (ev) => {
+          ev.target.disabled = true;
+          try {
+            const res = await api('/api/session/end', { date: day.date });
+            showEndSession(res);
+          } catch (e) { toast(e.message, 'warn'); ev.target.disabled = false; }
+        },
+      }),
+      el('div', { class: 'row', style: 'margin-top:8px' }, [
+        el('button', {
+          class: 'btn sm', text: 'Mark skipped',
+          onclick: async () => {
+            await api('/api/session/status', { date: day.date, status: 'skipped' });
+            toast('Marked skipped.'); render(true);
+          },
+        }),
+      ]),
+    ]));
+  }
+
+  return wrap;
+}
+
+function syncTabs() {
+  for (const x of $('#tabs').children) x.classList.toggle('active', x.dataset.tab === state.tab);
+}
+
+function stat(label, value, kind) {
+  return el('div', {}, [
+    el('div', { class: 'muted', style: 'font-size:11.5px;text-transform:uppercase;letter-spacing:.04em', text: label }),
+    el('div', { class: 'mono', style: 'font-size:19px;font-weight:700', text: value }),
+  ]);
+}
+
+function collapsible(title, body, open = false) {
+  const card = el('div', { class: 'card tight' });
+  const inner = el('div', { style: open ? '' : 'display:none' }, [body]);
+  const head = el('div', {
+    class: 'spread', style: 'cursor:pointer',
+    onclick: () => { const o = inner.style.display === 'none'; inner.style.display = o ? '' : 'none'; chev.textContent = o ? '▾' : '▸'; },
+  }, [el('strong', { style: 'font-size:14.5px', text: title })]);
+  const chev = el('span', { class: 'muted', text: open ? '▾' : '▸' });
+  head.append(chev);
+  card.append(head, inner);
+  return card;
+}
+
+function checkItem(key, text) {
+  const on = localStorage.getItem('chk:' + key) === '1';
+  const box = el('input', { type: 'checkbox' });
+  box.checked = on;
+  const row = el('label', { class: 'check' + (on ? ' on' : '') }, [box, el('span', { text })]);
+  box.addEventListener('change', () => {
+    localStorage.setItem('chk:' + key, box.checked ? '1' : '0');
+    row.classList.toggle('on', box.checked);
+  });
+  return row;
+}
+
+function exerciseCard(ex, day, startOpen) {
+  const card = el('div', { class: 'ex' + (ex.setsRemaining === 0 ? ' done' : '') + (startOpen ? ' open' : '') });
+
+  const head = el('div', { class: 'ex-head', onclick: () => card.classList.toggle('open') }, [
+    el('div', {}, [
+      el('div', { class: 'nm' }, [
+        ex.name,
+        ex.main ? el('span', { class: 'pill accent', style: 'margin-left:7px', text: 'main' }) : null,
+      ]),
+      el('div', { class: 'tg', text: `${ex.sets} x ${ex.repTarget}${ex.unit !== 'reps' ? ' ' + ex.unit : ''}${ex.perSide ? '/side' : ''} · rest ${ex.rest}` }),
+    ]),
+    el('span', { class: 'pill ' + (ex.setsRemaining === 0 ? 'ok' : ''), text: `${ex.logged.length}/${ex.sets}` }),
+  ]);
+
+  const body = el('div', { class: 'ex-body' });
+  body.append(el('div', { class: 'call', text: ex.call }));
+  if (ex.notes) body.append(el('p', { class: 'small muted', text: ex.notes }));
+  if (ex.lastDecision) {
+    body.append(el('p', { class: 'small' }, [
+      el('span', { class: 'pill ' + ruleClass(ex.lastDecision), text: ex.lastDecision }),
+      el('span', { class: 'muted', style: 'margin-left:7px', text: 'from last session' }),
+    ]));
+  }
+  if (ex.deloaded) body.append(el('p', { class: 'small muted', text: 'Deload: fewer sets, same weight.' }));
+
+  if (ex.logged.length) {
+    const list = el('div', { class: 'setlist' });
+    ex.logged.forEach((s) => {
+      list.append(el('div', {}, [
+        el('span', { text: `Set ${s.setIndex}: ${fmtW(s.weight)} x ${s.reps}${ex.perSide ? '/side' : ''}` }),
+        el('span', { class: 'muted' }, [
+          `RPE ${s.rpe ?? '—'} · pain `,
+          el('span', { class: 'pill ' + painClass(s.pain), text: String(s.pain) }),
+        ]),
+      ]));
+    });
+    body.append(el('h3', { text: 'Logged' }), list);
+  }
+
+  // Entry form
+  const id = ex.key;
+  const d = (state.draft[id] ||= { weight: ex.weight ?? '', reps: '', rpe: '', back: 0, hip: 0, shoulder: 0, form: true });
+
+  body.append(el('h3', { text: `Log set ${ex.logged.length + 1}` }));
+  body.append(el('div', { class: 'grid3' }, [
+    field(ex.load === 'bw' ? 'Added/assist (lb)' : 'Weight (lb)',
+      inputBound('number', d, 'weight', { inputmode: 'decimal', step: '2.5' })),
+    field(ex.unit === 'reps' ? 'Reps' : ex.unit === 's' ? 'Seconds' : 'Metres',
+      inputBound('number', d, 'reps', { inputmode: 'numeric' })),
+    field('RPE', inputBound('number', d, 'rpe', { inputmode: 'decimal', step: '0.5', min: '1', max: '10' })),
+  ]));
+
+  for (const [k, label] of [['back', 'Pain — lower back'], ['hip', 'Pain — hips'], ['shoulder', 'Pain — shoulder']]) {
+    body.append(el('div', { class: 'painrow' }, [
+      el('label', { text: label }),
+      painScale(`${id}-${k}`, d[k], (v) => { d[k] = v; }),
+    ]));
+  }
+
+  const formBox = el('input', { type: 'checkbox', id: `form-${id}` });
+  formBox.checked = d.form;
+  formBox.addEventListener('change', () => { d.form = formBox.checked; });
+  body.append(el('div', { class: 'inline-check', style: 'margin:10px 0' }, [
+    formBox, el('label', { for: `form-${id}`, text: 'Form stayed clean' }),
+  ]));
+
+  body.append(el('button', {
+    class: 'btn primary wide', text: 'Log set',
+    onclick: async (ev) => {
+      if (d.reps === '' || d.reps == null) return toast('Reps first.', 'warn');
+      ev.target.disabled = true;
+      try {
+        const res = await api('/api/set', {
+          date: day.date, exerciseKey: ex.key,
+          weight: d.weight === '' ? null : d.weight,
+          reps: d.reps, rpe: d.rpe === '' ? null : d.rpe,
+          painBack: d.back, painHip: d.hip, painShoulder: d.shoulder,
+          formClean: d.form,
+        });
+        toast(res.call + (res.cue ? ' ' + res.cue : ''), res.stop ? 'stop' : 'ok');
+        d.reps = ''; d.rpe = '';
+        await render(true);
+      } catch (e) { toast(e.message, 'stop'); ev.target.disabled = false; }
+    },
+  }));
+
+  card.append(head, body);
+  return card;
+}
+
+function inputBound(type, obj, key, attrs = {}) {
+  const i = el('input', { type, value: obj[key] ?? '', ...attrs });
+  i.addEventListener('input', () => { obj[key] = i.value; });
+  return i;
+}
+
+function painScale(id, value, onPick) {
+  const wrap = el('div', { class: 'scale' });
+  for (let n = 0; n <= 10; n++) {
+    const b = el('button', { type: 'button', text: String(n) });
+    const mark = () => {
+      for (const c of wrap.children) c.className = '';
+      b.className = 'sel ' + (n >= 6 ? 'stop' : n >= 4 ? 'warn' : '');
+    };
+    if (value === n) mark();
+    b.addEventListener('click', () => {
+      mark();
+      onPick(n);
+      if (n >= 6) toast('Pain 6+: stop that movement and get it checked. No coaching around it.', 'stop');
+      else if (n >= 4) toast('Pain 4–5: modify — less load or range, or swap the exercise.', 'warn');
+    });
+    wrap.append(b);
+  }
+  return wrap;
+}
+
+function ruleClass(rule) {
+  return rule === 'GO UP' ? 'ok' : rule === 'GO DOWN' ? 'warn' : (rule === 'SWAP' || rule === 'STOP') ? 'stop' : '';
+}
+
+function showEndSession(res) {
+  const wrap = el('div');
+  setTopbar('Session ended', `${res.session} · week ${res.week}`);
+
+  if (res.redFlags.length) {
+    wrap.append(el('div', { class: 'card' }, [
+      el('div', { class: 'callout stop' }, [
+        el('div', { class: 'big', text: 'Red flag' }),
+        ...res.redFlags.map((f) => el('div', { class: 'small', text: f })),
+      ]),
+    ]));
+  }
+
+  wrap.append(el('div', { class: 'card' }, [
+    el('h2', { text: 'Summary' }),
+    ...res.summary.map((s) => el('p', { class: 'small', text: s })),
+  ]));
+
+  wrap.append(el('div', { class: 'card' }, [
+    el('h2', { text: 'Next session' }),
+    el('div', { class: 'tablewrap' }, [tableFrom(
+      ['Exercise', 'Rule', 'Next', 'Why'],
+      res.decisions.map((d) => [
+        d.exercise,
+        el('span', { class: 'pill ' + ruleClass(d.rule), text: d.rule }),
+        d.swapTo ? `swap → ${d.swapTo}` : (d.call || '—'),
+        el('span', { class: 'small muted', text: d.reason }),
+      ]),
+    )]),
+  ]));
+
+  wrap.append(el('div', { class: 'card' }, [
+    el('h2', { text: 'Daily Log rows' }),
+    el('p', { class: 'small muted', text: 'Paste these into the Project chat or your sheet.' }),
+    el('pre', { text: res.dailyRows.map((r) =>
+      `${r.date} | ${r.exercise} | ${fmtW(r.weight)} lb | ${r.setsXReps} | RPE ${r.rpe ?? '—'} | pain b${r.painBack}/h${r.painHip}/s${r.painShoulder}`
+    ).join('\n') }),
+    el('button', {
+      class: 'btn sm', text: 'Copy',
+      onclick: (ev) => {
+        const text = res.dailyRows.map((r) =>
+          `${r.date} | ${r.exercise} | ${fmtW(r.weight)} lb | ${r.setsXReps} | RPE ${r.rpe ?? '—'} | pain b${r.painBack}/h${r.painHip}/s${r.painShoulder}`).join('\n');
+        navigator.clipboard?.writeText(text).then(() => toast('Copied.', 'ok'), () => toast('Copy blocked — select the text instead.', 'warn'));
+      },
+    }),
+  ]));
+
+  wrap.append(el('button', { class: 'btn wide', text: 'Back to today', onclick: () => render(true) }));
+  $('#view').innerHTML = '';
+  $('#view').append(wrap);
+  window.scrollTo(0, 0);
+}
+
+function tableFrom(headers, rows) {
+  const t = el('table');
+  t.append(el('thead', {}, [el('tr', {}, headers.map((h) => el('th', { text: h })))]));
+  t.append(el('tbody', {}, rows.map((r) => el('tr', {}, r.map((c) =>
+    el('td', {}, [typeof c === 'string' || typeof c === 'number' ? String(c ?? '—') : (c ?? '—')]))))));
+  return t;
+}
+
+// ------------------------------------------------------------ LOG
+
+async function viewLog() {
+  setTopbar('Log', 'Cardio, check-in, tests');
+  const wrap = el('div');
+
+  const tabs = el('div', { class: 'row', style: 'margin-bottom:12px' });
+  for (const [k, label] of [['cardio', 'Cardio'], ['checkin', 'Check-in'], ['tests', 'Tests']]) {
+    tabs.append(el('button', {
+      class: 'btn sm' + (state.logTab === k ? ' primary' : ''), text: label,
+      onclick: () => { state.logTab = k; render(); },
+    }));
+  }
+  wrap.append(tabs);
+
+  if (state.logTab === 'cardio') wrap.append(await logCardio());
+  else if (state.logTab === 'checkin') wrap.append(await logCheckin());
+  else wrap.append(await logTests());
+
+  return wrap;
+}
+
+async function logCardio() {
+  const data = await api('/api/cardio');
+  const wrap = el('div');
+
+  if (data.awaitingPain.length) {
+    const card = el('div', { class: 'card' }, [
+      el('h2', { text: 'Next-morning pain needed' }),
+      el('p', { class: 'small muted', text: 'The run gate only advances when every run that week came back at 3/10 or below.' }),
+    ]);
+    for (const r of data.awaitingPain) {
+      card.append(el('div', { style: 'margin-bottom:12px' }, [
+        el('label', { text: `${r.date} — ${r.detail || r.type}` }),
+        painScale(`np-${r.id}`, null, (v) => {
+          api('/api/cardio/pain', { id: r.id, nextMorningPain: v })
+            .then((res) => { toast(`Logged. Run week ${res.gate.runWeek}.`, 'ok'); render(); })
+            .catch((e) => toast(e.message, 'stop'));
+        }),
+      ]));
+    }
+    wrap.append(card);
+  }
+
+  const d = (state.draft.cardio ||= {});
+  d.type ||= state.draft.cardioType || 'run';
+
+  const typeSel = el('select', { id: 'c-type' }, [
+    ['run', 'Run'], ['row', 'Row / AFT intervals'], ['bike', 'Bike'],
+    ['zone2', 'Zone 2'], ['walk', 'Walk'],
+  ].map(([v, l]) => el('option', { value: v, selected: d.type === v }, [l])));
+  typeSel.addEventListener('change', () => { d.type = typeSel.value; });
+
+  wrap.append(el('div', { class: 'card' }, [
+    el('h2', { text: 'Log cardio' }),
+    field('Date', el('input', { type: 'date', id: 'c-date', value: todayISO() })),
+    field('Type', typeSel),
+    field('What you did', inputBound('text', d, 'detail', { placeholder: 'e.g. 8 x (2 min run / 2 min walk)' })),
+    el('div', { class: 'grid3' }, [
+      field('Minutes', inputBound('number', d, 'minutes', { inputmode: 'decimal', step: '0.5' })),
+      field('Distance (m)', inputBound('number', d, 'distance', { inputmode: 'numeric' })),
+      field('Avg HR', inputBound('number', d, 'hr', { inputmode: 'numeric' })),
+    ]),
+    el('p', { class: 'small muted', text: 'Next-morning pain goes in tomorrow — the app will ask.' }),
+    el('button', {
+      class: 'btn primary wide', text: 'Save cardio',
+      onclick: async (ev) => {
+        ev.target.disabled = true;
+        try {
+          const res = await api('/api/cardio', {
+            date: $('#c-date').value, type: d.type, detail: d.detail,
+            durationSec: d.minutes ? Math.round(Number(d.minutes) * 60) : null,
+            distanceM: d.distance || null, avgHr: d.hr || null,
+          });
+          state.draft.cardio = { type: d.type };
+          toast(`Saved. Run week ${res.gate.runWeek} of 8.`, 'ok');
+          render();
+        } catch (e) { toast(e.message, 'stop'); ev.target.disabled = false; }
+      },
+    }),
+  ]));
+
+  wrap.append(el('div', { class: 'card' }, [
+    el('h2', { text: 'Run gate' }),
+    el('div', { class: 'spread' }, [
+      el('span', { class: 'small', text: 'Current run week' }),
+      el('span', { class: 'pill accent', text: `${data.gate.runWeek} / 8` }),
+    ]),
+    el('p', { class: 'small muted', style: 'margin-top:8px', text: data.gate.rule }),
+    data.gate.history.length ? el('div', { class: 'tablewrap' }, [tableFrom(
+      ['Week', 'Advanced?', 'Why'],
+      data.gate.history.map((h) => [
+        String(h.calendarWeek),
+        el('span', { class: 'pill ' + (h.advance ? 'ok' : 'warn'), text: h.advance ? 'yes' : 'no' }),
+        el('span', { class: 'small muted', text: h.why }),
+      ]),
+    )]) : null,
+  ]));
+
+  if (data.rows.length) {
+    wrap.append(el('div', { class: 'card' }, [
+      el('h2', { text: 'History' }),
+      el('div', { class: 'tablewrap' }, [tableFrom(
+        ['Date', 'Wk', 'Type', 'What', 'Min', 'Next-day pain'],
+        data.rows.slice().reverse().map((r) => [
+          r.date, String(r.week), r.type, r.detail || '—',
+          r.duration_sec ? String(Math.round(r.duration_sec / 60)) : '—',
+          r.next_morning_pain == null ? el('span', { class: 'pill warn', text: 'missing' })
+            : el('span', { class: 'pill ' + painClass(r.next_morning_pain), text: String(r.next_morning_pain) }),
+        ]),
+      )]),
+    ]));
+  }
+
+  return wrap;
+}
+
+async function logCheckin() {
+  const [data, day] = await Promise.all([api('/api/checkin'), api('/api/day')]);
+  const today = day.checkin;
+  const d = (state.draft.checkin ||= {
+    bodyweight: today?.bodyweight ?? '', waist: today?.waist ?? '',
+    sleepHours: today?.sleep_hours ?? '', energy: today?.energy ?? '',
+    mobility: !!today?.mobility_done,
+    back: today?.pain_back ?? 0, hip: today?.pain_hip ?? 0, shoulder: today?.pain_shoulder ?? 0,
+  });
+
+  const wrap = el('div');
+  const mob = el('input', { type: 'checkbox', id: 'ck-mob' });
+  mob.checked = d.mobility;
+  mob.addEventListener('change', () => { d.mobility = mob.checked; });
+
+  wrap.append(el('div', { class: 'card' }, [
+    el('h2', { text: 'Daily check-in' }),
+    today ? el('p', { class: 'small muted', text: 'Already logged today — saving again updates it.' }) : null,
+    field('Date', el('input', { type: 'date', id: 'ck-date', value: todayISO() })),
+    el('div', { class: 'grid2' }, [
+      field('Bodyweight (lb)', inputBound('number', d, 'bodyweight', { inputmode: 'decimal', step: '0.1' })),
+      field('Waist (in) — weekly', inputBound('number', d, 'waist', { inputmode: 'decimal', step: '0.1' })),
+    ]),
+    el('div', { class: 'grid2' }, [
+      field('Sleep (hours)', inputBound('number', d, 'sleepHours', { inputmode: 'decimal', step: '0.25' })),
+      field('Energy (1–5)', inputBound('number', d, 'energy', { inputmode: 'numeric', min: '1', max: '5' })),
+    ]),
+    el('div', { class: 'inline-check', style: 'margin:4px 0 12px' }, [
+      mob, el('label', { for: 'ck-mob', text: 'Mobility done today' }),
+    ]),
+    ...[['back', 'Pain — lower back'], ['hip', 'Pain — hips'], ['shoulder', 'Pain — shoulder']].map(([k, label]) =>
+      el('div', { class: 'painrow' }, [el('label', { text: label }), painScale(`ck-${k}`, d[k], (v) => { d[k] = v; })])),
+    el('button', {
+      class: 'btn primary wide', style: 'margin-top:6px', text: 'Save check-in',
+      onclick: async (ev) => {
+        ev.target.disabled = true;
+        try {
+          await api('/api/checkin', {
+            date: $('#ck-date').value,
+            bodyweight: d.bodyweight, waist: d.waist,
+            sleepHours: d.sleepHours, energy: d.energy,
+            mobilityDone: d.mobility,
+            painBack: d.back, painHip: d.hip, painShoulder: d.shoulder,
+          });
+          toast('Check-in saved.', 'ok');
+          state.draft.checkin = null;
+          render();
+        } catch (e) { toast(e.message, 'stop'); ev.target.disabled = false; }
+      },
+    }),
+  ]));
+
+  if (data.rows.length) {
+    wrap.append(el('div', { class: 'card' }, [
+      el('h2', { text: 'Recent' }),
+      el('div', { class: 'tablewrap' }, [tableFrom(
+        ['Date', 'Wt', 'Waist', 'Sleep', 'Energy', 'Mob', 'Pain b/h/s'],
+        data.rows.slice(-14).reverse().map((r) => [
+          r.date, fmtW(r.bodyweight), fmtW(r.waist), fmtW(r.sleep_hours),
+          r.energy ?? '—', r.mobility_done ? '✓' : '—',
+          `${r.pain_back ?? '—'}/${r.pain_hip ?? '—'}/${r.pain_shoulder ?? '—'}`,
+        ]),
+      )]),
+    ]));
+  }
+
+  return wrap;
+}
+
+async function logTests() {
+  const data = await api('/api/test');
+  const wrap = el('div');
+  const d = (state.draft.tests ||= { week: 1 });
+
+  const weekSel = el('select', { id: 't-week' }, [1, 8].map((w) =>
+    el('option', { value: String(w), selected: String(d.week) === String(w) }, [`Week ${w}`])));
+  weekSel.addEventListener('change', () => { d.week = weekSel.value; render(); });
+
+  const card = el('div', { class: 'card' }, [
+    el('h2', { text: 'Tests' }),
+    el('p', { class: 'small muted', text: data.note }),
+    field('Which test week', weekSel),
+  ]);
+
+  for (const t of data.tests) {
+    const existing = data.rows.find((r) => r.test_key === t.key && String(r.week) === String(d.week));
+    const isTime = t.unit === 'mm:ss';
+    const inp = el('input', {
+      type: isTime ? 'text' : 'number',
+      inputmode: isTime ? 'text' : 'decimal', step: '0.1',
+      placeholder: isTime ? 'mm:ss' : t.unit,
+      value: existing ? (existing.raw ?? existing.value ?? '') : '',
+      id: `t-${t.key}`,
+    });
+    card.append(field(`${t.name} (${t.unit})`, inp));
+  }
+
+  card.append(el('button', {
+    class: 'btn primary wide', text: `Save week ${d.week} tests`,
+    onclick: async (ev) => {
+      ev.target.disabled = true;
+      try {
+        for (const t of data.tests) {
+          const raw = $(`#t-${t.key}`).value.trim();
+          if (!raw) continue;
+          let value;
+          if (t.unit === 'mm:ss' && raw.includes(':')) {
+            const [m, s] = raw.split(':');
+            value = Number(m) * 60 + Number(s);
+          } else value = Number(raw);
+          if (Number.isNaN(value)) continue;
+          await api('/api/test', { week: d.week, testKey: t.key, value, raw });
+        }
+        toast('Tests saved.', 'ok');
+        render();
+      } catch (e) { toast(e.message, 'stop'); ev.target.disabled = false; }
+    },
+  }));
+  wrap.append(card);
+
+  if (data.rows.length) {
+    const keys = [...new Set(data.rows.map((r) => r.test_key))];
+    wrap.append(el('div', { class: 'card' }, [
+      el('h2', { text: 'Week 1 vs week 8' }),
+      el('div', { class: 'tablewrap' }, [tableFrom(
+        ['Test', 'Week 1', 'Week 8'],
+        keys.map((k) => {
+          const name = data.tests.find((t) => t.key === k)?.name ?? k;
+          const a = data.rows.find((r) => r.test_key === k && r.week === 1);
+          const b = data.rows.find((r) => r.test_key === k && r.week === 8);
+          return [name, a?.raw ?? (a?.value ?? '—'), b?.raw ?? (b?.value ?? '—')];
+        }),
+      )]),
+    ]));
+  }
+
+  return wrap;
+}
+
+// ------------------------------------------------------------ REVIEW
+
+async function viewReview() {
+  const w = state.reviewWeek;
+  const r = await api('/api/review' + (w ? `?week=${w}` : ''));
+  state.reviewWeek = r.week;
+  setTopbar('Weekly review', `Week ${r.week} · ${r.block.label}`);
+  const wrap = el('div');
+
+  const vClass = r.bottomLine.verdict === 'on track' ? 'ok' : r.bottomLine.verdict === 'adjust' ? 'warn' : 'stop';
+  wrap.append(el('div', { class: 'card' }, [
+    el('div', { class: 'callout ' + vClass }, [
+      el('div', { class: 'big', text: '1. ' + r.bottomLine.verdict.replace(/^./, (c) => c.toUpperCase()) }),
+      el('div', { class: 'small', text: r.bottomLine.why }),
+    ]),
+    el('div', { class: 'row' }, [
+      el('button', {
+        class: 'btn sm', text: '← Prev week', disabled: r.week <= 1,
+        onclick: () => { state.reviewWeek = r.week - 1; render(); },
+      }),
+      el('button', {
+        class: 'btn sm', text: 'Next week →', disabled: r.week >= 8,
+        onclick: () => { state.reviewWeek = r.week + 1; render(); },
+      }),
+    ]),
+  ]));
+
+  if (r.earlyDeload.trigger) {
+    wrap.append(el('div', { class: 'card tight' }, [
+      el('div', { class: 'callout warn' }, [
+        el('div', { class: 'big', text: 'EARLY DELOAD' }),
+        el('div', { class: 'small', text: r.earlyDeload.reason }),
+      ]),
+    ]));
+  }
+
+  // 2. Lifts
+  const liftCard = el('div', { class: 'card' }, [el('h2', { text: '2. Lifts' })]);
+  if (!r.lifts.all.length) liftCard.append(el('p', { class: 'small muted', text: 'Nothing logged this week.' }));
+  else {
+    liftCard.append(el('div', { class: 'row', style: 'margin-bottom:10px' }, [
+      el('span', { class: 'pill ok', text: `${r.lifts.up.length} up` }),
+      el('span', { class: 'pill', text: `${r.lifts.held.length} held` }),
+      el('span', { class: 'pill warn', text: `${r.lifts.down.length} down` }),
+      r.lifts.swap.length ? el('span', { class: 'pill stop', text: `${r.lifts.swap.length} swap/stop` }) : null,
+    ]));
+    liftCard.append(el('div', { class: 'tablewrap' }, [tableFrom(
+      ['Exercise', 'Done', 'RPE', 'Pain', 'Rule', 'Why'],
+      r.lifts.all.map((l) => [
+        l.name, `${fmtW(l.weight)} x ${l.reps.join('/')}`,
+        l.maxRpe ?? '—',
+        el('span', { class: 'pill ' + painClass(l.maxPain), text: String(l.maxPain) }),
+        el('span', { class: 'pill ' + ruleClass(l.rule), text: l.rule ?? '—' }),
+        el('span', { class: 'small muted', text: l.reason ?? '' }),
+      ]),
+    )]));
+  }
+  wrap.append(liftCard);
+
+  // 3. Running
+  wrap.append(el('div', { class: 'card' }, [
+    el('h2', { text: '3. Running and cardio' }),
+    el('p', { class: 'small' }, [
+      `${r.cardio.runMinutes} run minutes across ${r.cardio.sessions} cardio sessions`,
+      r.cardio.change != null
+        ? el('span', { class: 'muted', text: ` (${r.cardio.change >= 0 ? '+' : ''}${r.cardio.change} vs. last week)` })
+        : null,
+    ]),
+    el('div', { class: 'spread small' }, [
+      el('span', { class: 'muted', text: 'Run week' }),
+      el('span', { class: 'pill ' + (r.cardio.behindBy >= 2 ? 'warn' : 'accent'), text: `${r.cardio.runWeek} / 8` }),
+    ]),
+    el('h3', { text: "Next week's target" }),
+    el('div', { class: 'tablewrap' }, [tableFrom(
+      ['Tue', 'Thu', 'Sat (long)'],
+      [[r.cardio.nextWeek.run1, r.cardio.nextWeek.run2, r.cardio.nextWeek.run3]],
+    )]),
+    el('p', { class: 'small muted', text: r.cardio.gateRule }),
+  ]));
+
+  // 4. Pain
+  wrap.append(el('div', { class: 'card' }, [
+    el('h2', { text: '4. Pain trend' }),
+    el('div', { class: 'grid3' }, [
+      painStat('Lower back', r.pain.byArea.back),
+      painStat('Hips', r.pain.byArea.hip),
+      painStat('Shoulder', r.pain.byArea.shoulder),
+    ]),
+    el('hr'),
+    el('div', { class: 'spread small' }, [
+      el('span', { class: 'muted', text: 'Week average' }),
+      el('span', {}, [
+        el('span', { class: 'pill ' + painClass(r.pain.average), text: String(r.pain.average ?? '—') }),
+        r.pain.trend != null
+          ? el('span', { class: 'small muted', style: 'margin-left:8px', text: `${r.pain.trend > 0 ? '+' : ''}${r.pain.trend} vs. last week` })
+          : null,
+      ]),
+    ]),
+    el('div', { class: 'spread small', style: 'margin-top:6px' }, [
+      el('span', { class: 'muted', text: 'Worst flare' }),
+      el('span', { class: 'pill ' + painClass(r.pain.worstFlare), text: String(r.pain.worstFlare) }),
+    ]),
+  ]));
+
+  // 5. Body
+  wrap.append(el('div', { class: 'card' }, [
+    el('h2', { text: '5. Bodyweight and waist' }),
+    el('div', { class: 'grid2' }, [
+      el('div', {}, [
+        el('label', { text: 'Bodyweight' }),
+        el('div', { class: 'mono', style: 'font-size:19px;font-weight:700', text: fmtW(r.body.bodyweight) + ' lb' }),
+        el('div', { class: 'small muted', text: r.body.bodyweightChange != null ? `${r.body.bodyweightChange > 0 ? '+' : ''}${r.body.bodyweightChange} lb from start` : 'no start weight on file' }),
+      ]),
+      el('div', {}, [
+        el('label', { text: 'Waist' }),
+        el('div', { class: 'mono', style: 'font-size:19px;font-weight:700', text: fmtW(r.body.waist) + '"' }),
+        el('div', { class: 'small muted', text: r.body.waistChange != null ? `${r.body.waistChange > 0 ? '+' : ''}${r.body.waistChange}" from start` : 'no start waist on file' }),
+      ]),
+    ]),
+    el('p', { class: 'small muted', style: 'margin-top:10px', text: `${r.body.daysLogged}/7 days checked in · mobility ${r.mobility.days}/7 (goal 5+)` }),
+  ]));
+
+  // 6. Goals
+  wrap.append(el('div', { class: 'card' }, [
+    el('h2', { text: '6. Progress to week 8' }),
+    ...r.goalProgress.map((g) => el('div', { class: 'goal' }, [
+      el('div', { class: 'mark', text: g.hit ? '✓' : '○' }),
+      el('div', {}, [
+        el('div', { class: 'gname', text: g.name }),
+        el('div', { class: 'gactual', text: g.actual }),
+      ]),
+    ])),
+  ]));
+
+  // 7. Next week
+  const nw = el('div', { class: 'card' }, [
+    el('h2', { text: `7. Week ${r.nextWeek.week} plan` }),
+    r.nextWeek.deload ? el('p', { class: 'small' }, [el('span', { class: 'pill warn', text: 'Deload' }), ' Same weights, ~40% fewer sets, then retest.']) : null,
+  ]);
+  for (const day of r.nextWeek.days) {
+    nw.append(el('div', { style: 'padding:9px 0;border-bottom:1px solid var(--line)' }, [
+      el('div', { class: 'spread' }, [
+        el('strong', { style: 'font-size:14.5px', text: `${day.day} — ${day.session}` }),
+      ]),
+      day.changes.length
+        ? el('div', { class: 'small', style: 'margin-top:4px' }, day.changes.map((c) =>
+            el('div', {}, [
+              el('span', { class: 'pill ' + ruleClass(c.rule), text: c.rule }),
+              el('span', { style: 'margin-left:7px', text: `${c.name}${c.nextWeight != null ? ` → ${fmtW(c.nextWeight)} lb` : ''}` }),
+            ])))
+        : el('div', { class: 'small muted', style: 'margin-top:4px', text: 'No changes — same weights, add reps.' }),
+    ]));
+  }
+  nw.append(el('div', { class: 'callout', style: 'margin-top:12px' }, [
+    el('div', { class: 'small muted', text: 'One thing to fix' }),
+    el('div', { text: r.fixOneThing }),
+  ]));
+  wrap.append(nw);
+
+  return wrap;
+}
+
+// ------------------------------------------------------------ GOALS
+
+async function viewGoals() {
+  const [g, dash] = await Promise.all([api('/api/goals'), api('/api/dashboard')]);
+  setTopbar('Week 8 goals', `${g.hits} of ${g.of} on pace · week ${dash.week}/8`);
+  const wrap = el('div');
+
+  wrap.append(el('div', { class: 'card' }, [
+    el('div', { class: 'spread' }, [
+      el('h1', { text: `${g.hits} / ${g.of}` }),
+      el('span', { class: 'pill ' + (g.hits >= 5 ? 'ok' : 'warn'), text: g.hits >= 5 ? 'above the line' : 'below 5 of 7' }),
+    ]),
+    el('p', { class: 'small muted', text: g.verdict }),
+    el('div', { class: 'callout ' + (g.hits >= 5 ? 'ok' : 'warn') }, [el('div', { text: g.nextBlock })]),
+  ]));
+
+  const card = el('div', { class: 'card' });
+  for (const goal of g.goals) {
+    card.append(el('div', { class: 'goal' }, [
+      el('div', { class: 'mark', style: `color:var(--${goal.hit ? 'ok' : 'muted'})`, text: goal.hit ? '✓' : '○' }),
+      el('div', { style: 'min-width:0' }, [
+        el('div', { class: 'gname' }, [
+          goal.name,
+          goal.blocking ? el('span', { class: 'pill stop', style: 'margin-left:7px', text: 'blocking' }) : null,
+        ]),
+        el('div', { class: 'gtarget', text: goal.target }),
+        el('div', { class: 'gactual', text: goal.actual }),
+      ]),
+    ]));
+  }
+  wrap.append(card);
+
+  const strength = g.goals.find((x) => x.key === 'strength');
+  if (strength?.detail?.length) {
+    wrap.append(el('div', { class: 'card' }, [
+      el('h2', { text: 'Main lifts vs. week 1' }),
+      el('div', { class: 'tablewrap' }, [tableFrom(
+        ['Lift', 'Week 1', 'Now', 'Change'],
+        strength.detail.map((m) => [
+          m.name, fmtW(m.start), fmtW(m.now),
+          m.pct == null ? '—' : el('span', { class: 'pill ' + (m.hit ? 'ok' : ''), text: `${m.pct > 0 ? '+' : ''}${m.pct}%` }),
+        ]),
+      )]),
+    ]));
+  }
+
+  wrap.append(el('div', { class: 'card' }, [
+    el('h2', { text: 'Attendance' }),
+    el('div', { class: 'spread' }, [
+      el('span', { class: 'mono', style: 'font-size:22px;font-weight:700', text: `${dash.attendance.counted} / ${dash.attendance.planned}` }),
+      el('span', { class: 'pill ' + (dash.attendance.onPace ? 'ok' : 'warn'), text: `target ${dash.attendance.target}` }),
+    ]),
+    el('p', { class: 'small muted', text: `${dash.attendance.done} full, ${dash.attendance.partial} partial, ${dash.attendance.skipped} skipped. ${dash.attendance.remaining} more needed to clear 40.` }),
+  ]));
+
+  if (dash.week >= 8) {
+    wrap.append(el('button', {
+      class: 'btn wide', text: 'Block review — week 1 vs week 8',
+      onclick: async () => {
+        const br = await api('/api/block-review');
+        const w = el('div');
+        w.append(el('div', { class: 'card' }, [
+          el('h2', { text: 'Tests: week 1 vs week 8' }),
+          el('div', { class: 'tablewrap' }, [tableFrom(['Test', 'Week 1', 'Week 8', 'Δ'],
+            br.tests.map((t) => [t.key, t.week1 ?? '—', t.week8 ?? '—', t.delta ?? '—']))]),
+        ]));
+        w.append(el('div', { class: 'card' }, [
+          el('h2', { text: 'Next block' }),
+          el('p', { text: br.goals.nextBlock }),
+        ]));
+        w.append(el('button', { class: 'btn wide', text: 'Back', onclick: () => render(true) }));
+        $('#view').innerHTML = ''; $('#view').append(w);
+      },
+    }));
+  }
+
+  wrap.append(el('button', {
+    class: 'btn wide', style: 'margin-top:4px', text: 'Export all data (JSON)',
+    onclick: () => window.open('/api/export', '_blank'),
+  }));
+
+  return wrap;
+}
+
+function painStat(label, v) {
+  return el('div', {}, [
+    el('label', { text: label }),
+    el('div', {}, [el('span', { class: 'pill ' + painClass(v), style: 'font-size:14px', text: String(v ?? '—') })]),
+  ]);
+}
+
+// ------------------------------------------------------------ PLAN
+
+async function viewPlan() {
+  const p = state.plan;
+  setTopbar('The plan', '8-week block');
+  const wrap = el('div');
+
+  wrap.append(el('div', { class: 'card' }, [
+    el('h2', { text: 'Block phases' }),
+    el('div', { class: 'tablewrap' }, [tableFrom(['Weeks', 'Focus', 'Effort'],
+      p.phases.map((x) => [x.weeks, x.focus, x.effort]))]),
+  ]));
+
+  wrap.append(el('div', { class: 'card' }, [
+    el('h2', { text: 'Pain scale' }),
+    ...p.painScale.map((s) => el('div', { class: 'spread', style: 'padding:7px 0;border-bottom:1px solid var(--line)' }, [
+      el('span', { class: 'pill ' + (s.level === 'stop' ? 'stop' : s.level === 'warn' ? 'warn' : 'ok'), text: s.range }),
+      el('span', { class: 'small', style: 'text-align:right;flex:1', text: s.action }),
+    ])),
+  ]));
+
+  wrap.append(el('div', { class: 'card' }, [
+    el('h2', { text: 'Weekly schedule' }),
+    el('div', { class: 'tablewrap' }, [tableFrom(['Day', 'Lifting', 'Cardio', 'Time'],
+      p.sessions.map((s) => [s.day, s.name + (s.focus && !s.rest ? ` (${s.focus})` : ''),
+        s.cardio?.label ?? '—', s.minutes ? `~${s.minutes} min` : '—']))]),
+    ...p.sessionRules.map((r) => el('p', { class: 'small muted', text: '· ' + r })),
+  ]));
+
+  for (const s of p.sessions) {
+    if (!s.exercises.length && !s.checklist) continue;
+    const body = el('div');
+    if (s.exercises.length) {
+      body.append(el('div', { class: 'tablewrap' }, [tableFrom(['Exercise', 'Sets x reps', 'Notes'],
+        s.exercises.map((e) => [
+          e.name + (e.main ? ' ★' : ''),
+          `${e.sets} x ${e.reps}${e.unit !== 'reps' ? ' ' + e.unit : ''}${e.perSide ? '/side' : ''}`,
+          e.notes ?? '—',
+        ]))]));
+    }
+    if (s.checklist) {
+      body.append(el('div', {}, s.checklist.map((c) => el('p', { class: 'small', text: '· ' + c }))));
+      if (s.circuitNote) body.append(el('p', { class: 'small muted', text: s.circuitNote }));
+    }
+    wrap.append(collapsible(`${s.day} — ${s.name}`, body));
+  }
+
+  wrap.append(collapsible(p.warmup.title,
+    el('div', {}, p.warmup.steps.map((x, i) => el('p', { class: 'small', text: `${i + 1}. ${x}` })))));
+  wrap.append(collapsible(p.cooldown.title, el('p', { class: 'small', text: p.cooldown.text })));
+
+  wrap.append(el('div', { class: 'card' }, [
+    el('h2', { text: 'Return-to-run progression' }),
+    el('div', { class: 'tablewrap' }, [tableFrom(['Week', 'Tue (Run 1)', 'Thu (Run 2)', 'Sat (long)'],
+      p.runProgression.map((r) => [r.label, r.run1, r.run2, r.run3]))]),
+    ...p.runRules.map((r) => el('p', { class: 'small muted', text: '· ' + r })),
+  ]));
+
+  wrap.append(el('div', { class: 'card' }, [
+    el('h2', { text: 'Tests' }),
+    ...p.tests.map((t) => el('p', { class: 'small', text: `· ${t.name} (${t.unit})` })),
+    el('p', { class: 'small muted', text: p.testsNote }),
+  ]));
+
+  wrap.append(el('div', { class: 'card' }, [
+    el('h2', { text: 'Coach prompt' }),
+    el('p', { class: 'small muted', text: "Paste into a Claude Project's instructions. Fill the [brackets] first." }),
+    el('button', {
+      class: 'btn sm', text: 'Copy prompt',
+      onclick: async () => {
+        try {
+          const { text } = await api('/api/prompt');
+          navigator.clipboard?.writeText(text).then(() => toast('Prompt copied.', 'ok'),
+            () => { const w = window.open('', '_blank'); w.document.write('<pre>' + esc(text) + '</pre>'); });
+        } catch (e) { toast(e.message, 'warn'); }
+      },
+    }),
+  ]));
+
+  wrap.append(await dataCard());
+  return wrap;
+}
+
+// ------------------------------------------------------------ data / storage
+
+async function dataCard() {
+  const card = el('div', { class: 'card' }, [el('h2', { text: 'Your data' })]);
+
+  if (isLocal) {
+    let s = null;
+    try { s = await api('/api/storage'); } catch { /* no block yet */ }
+    if (s) {
+      card.append(el('p', { class: 'small muted', text:
+        `${s.counts.sessions} sessions · ${s.counts.sets} sets · ${s.counts.cardio} cardio · ${s.counts.checkins} check-ins` }));
+      card.append(el('div', { class: 'spread small' }, [
+        el('span', { class: 'muted', text: 'Stored on this device' }),
+        el('span', { class: 'pill ' + (s.persistent ? 'ok' : 'warn'), text: s.persistent ? 'protected' : 'evictable' }),
+      ]));
+      if (s.savedAt) {
+        card.append(el('p', { class: 'small muted', style: 'margin-top:6px',
+          text: 'Last saved ' + new Date(s.savedAt).toLocaleString() }));
+      }
+      if (!s.persistent) {
+        card.append(el('button', {
+          class: 'btn sm', style: 'margin-top:8px', text: 'Ask Android to protect it',
+          onclick: async (ev) => {
+            const ok = await requestPersist();
+            toast(ok ? 'Protected — Android will not evict it.' : 'Android declined. Export regularly.', ok ? 'ok' : 'warn');
+            ev.target.disabled = true;
+          },
+        }));
+      }
+      if (s.warning) {
+        card.append(el('div', { class: 'callout warn' }, [el('div', { class: 'small', text: s.warning })]));
+      }
+    }
+    card.append(el('p', { class: 'small muted', style: 'margin-top:10px', text:
+      'Your logs live on this phone only. Export is your backup — do it after each week.' }));
+  }
+
+  card.append(el('div', { class: 'row', style: 'margin-top:10px' }, [
+    el('button', { class: 'btn sm', text: 'Export backup', onclick: exportBackup }),
+    isLocal ? el('button', { class: 'btn sm', text: 'Import backup', onclick: importBackup }) : null,
+  ]));
+
+  return card;
+}
+
+async function exportBackup() {
+  try {
+    const data = await api('/api/export');
+    const text = JSON.stringify(data, null, 2);
+    const name = `fitness-coach-${todayISO()}.json`;
+    const blob = new Blob([text], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = el('a', { href: url, download: name });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    toast('Backup saved to Downloads.', 'ok');
+  } catch (e) { toast(e.message, 'stop'); }
+}
+
+function importBackup() {
+  const input = el('input', { type: 'file', accept: '.json,application/json', style: 'display:none' });
+  input.addEventListener('change', async () => {
+    const file = input.files?.[0];
+    if (!file) return;
+    try {
+      const doc = JSON.parse(await file.text());
+      if (!confirm('Importing replaces everything currently in the app. Continue?')) return;
+      const res = await api('/api/import', { doc });
+      toast('Imported ' + res.summary, 'ok');
+      render(true);
+    } catch (e) { toast('Import failed: ' + e.message, 'stop'); }
+    finally { input.remove(); }
+  });
+  document.body.append(input);
+  input.click();
+}
+
+async function requestPersist() {
+  try {
+    if (navigator.storage?.persist) return await navigator.storage.persist();
+  } catch { /* unsupported */ }
+  return false;
+}
+
+// ------------------------------------------------------------ app chrome
+
+// Offline / install affordances. Harmless on the PC build.
+let installPrompt = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  installPrompt = e;
+  showInstallBar();
+});
+
+function showInstallBar() {
+  if (!installPrompt || $('#installbar')) return;
+  const bar = el('div', { id: 'installbar', class: 'installbar' }, [
+    el('span', { class: 'small', text: 'Add to your home screen for one-tap access.' }),
+    el('button', {
+      class: 'btn sm primary', text: 'Install',
+      onclick: async () => {
+        bar.remove();
+        const p = installPrompt;
+        installPrompt = null;
+        await p.prompt();
+      },
+    }),
+    el('button', { class: 'btn sm', text: '✕', onclick: () => bar.remove() }),
+  ]);
+  document.body.append(bar);
+}
+
+function markConnection() {
+  const online = navigator.onLine;
+  document.body.classList.toggle('offline', !online);
+  const dot = $('#tb-net');
+  if (dot) {
+    dot.textContent = online ? '' : 'offline';
+    dot.hidden = online;
+  }
+}
+window.addEventListener('online', markConnection);
+window.addEventListener('offline', markConnection);
+
+async function boot() {
+  markConnection();
+  if (isLocal) {
+    // Ask once, quietly, so Android does not evict the only copy of the logs.
+    requestPersist();
+    if ('serviceWorker' in navigator && window.isSecureContext) {
+      navigator.serviceWorker.register('sw.js').catch(() => { /* not fatal */ });
+    }
+  }
+  await render();
+}
+
+boot();

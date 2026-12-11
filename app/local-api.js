@@ -1,0 +1,309 @@
+// On-device implementation of the server's JSON API.
+//
+// Exposes the same `api(path, body, method)` signature the UI already uses, so the
+// phone app runs the identical interface with no server. Every route delegates to
+// core/, which is the same code the PC server calls.
+
+import {
+  SESSIONS, WARMUP, COOLDOWN, RUN_PROGRESSION, RUN_RULES, BLOCK_PHASES,
+  TESTS, TESTS_NOTE, WEEK8_GOALS, SESSION_RULES, PAIN_SCALE, ALL_EXERCISES,
+  BLOCK_WEEKS, MAIN_LIFTS, weekOf,
+} from './core/plan.mjs';
+import { restFor } from './core/progression.mjs';
+import { weeklyReview, scoreGoals, runGate, blockReview, attendance, liftsForWeek } from './core/analysis.mjs';
+import { dayPlan, logSet, endSession, fromShorthand, todayISO, sessionKeyForDate } from './core/engine.mjs';
+import * as store from './store.js';
+
+export const isLocal = true;
+
+const num = (x) => (x === '' || x == null ? null : Number(x));
+const int = (x) => (x === '' || x == null ? null : Math.round(Number(x)));
+
+function fail(message, status = 400, code = null) {
+  throw Object.assign(new Error(message), { status, data: { error: message, code }, code });
+}
+
+async function doc() {
+  return store.load();
+}
+
+async function requireBlock() {
+  const d = await doc();
+  if (!d.block) fail('No active block. Start one first.', 409, 'no_block');
+  return d;
+}
+
+/** core/ wants a snapshot; the stored document already is one. */
+const snapOf = (d) => d;
+
+function findOrMakeSession(d, date, week, sessionKey) {
+  let s = d.sessions.find((x) => x.date === date && x.session_key === sessionKey);
+  if (!s) {
+    s = { id: d.seq++, date, week, session_key: sessionKey, status: 'in_progress', notes: null, sets: [] };
+    d.sessions.push(s);
+    d.sessions.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id));
+  }
+  return s;
+}
+
+function putState(d, st) {
+  const existing = d.states.find((x) => x.exercise_key === st.exercise_key);
+  if (!existing) {
+    d.states.push({ ...st, updated_at: new Date().toISOString() });
+    return;
+  }
+  existing.working_weight = st.working_weight;
+  // Week 1 recalibrates the baseline; later weeks pass null and keep it.
+  if (st.week1_weight != null) existing.week1_weight = st.week1_weight;
+  if (st.last_decision != null) existing.last_decision = st.last_decision;
+  if (st.last_reason != null) existing.last_reason = st.last_reason;
+  if (st.swapped_to != null) existing.swapped_to = st.swapped_to;
+  existing.updated_at = new Date().toISOString();
+}
+
+const routes = {
+  'GET /api/plan': () => ({
+    sessions: Object.values(SESSIONS).map((s) => ({
+      key: s.key, name: s.name, focus: s.focus, day: s.day, minutes: s.minutes,
+      rest: !!s.rest, circuit: !!s.circuit, rounds: s.rounds ?? null,
+      checklist: s.checklist ?? null, circuitNote: s.circuitNote ?? null,
+      cardio: s.cardio ?? null,
+      exercises: s.exercises.map((e) => ({
+        key: e.key, name: e.name, sets: e.sets,
+        reps: e.repLow === e.repHigh ? `${e.repLow}` : `${e.repLow}–${e.repHigh}`,
+        unit: e.unit, perSide: !!e.perSide, main: !!e.main, load: e.load,
+        notes: e.notes ?? null, rest: restFor(e),
+      })),
+    })),
+    warmup: WARMUP, cooldown: COOLDOWN,
+    runProgression: RUN_PROGRESSION, runRules: RUN_RULES,
+    phases: BLOCK_PHASES, tests: TESTS, testsNote: TESTS_NOTE,
+    week8Goals: WEEK8_GOALS, sessionRules: SESSION_RULES, painScale: PAIN_SCALE,
+    mainLifts: MAIN_LIFTS.map((k) => ALL_EXERCISES[k].name),
+  }),
+
+  'GET /api/block': async () => {
+    const d = await doc();
+    return { block: d.block ?? null, all: d.block ? [d.block] : [], today: todayISO() };
+  },
+
+  'POST /api/block': async (body) =>
+    store.update((d) => {
+      d.block = {
+        id: 1,
+        label: body.label || `8-week block from ${body.startDate}`,
+        start_date: body.startDate,
+        weeks: BLOCK_WEEKS,
+        start_weight: num(body.startWeight),
+        start_waist: num(body.startWaist),
+        active: 1,
+        created_at: new Date().toISOString(),
+      };
+      d.sessions = []; d.cardio = []; d.checkins = []; d.tests = []; d.states = [];
+      return { ok: true, block: d.block };
+    }),
+
+  'GET /api/day': async (_b, params) => {
+    const d = await requireBlock();
+    return dayPlan(snapOf(d), params.get('date') || todayISO());
+  },
+
+  'POST /api/set': async (body) => {
+    const d = await requireBlock();
+    const { reply, writes } = logSet(snapOf(d), body);
+    const w = writes.session;
+    const session = findOrMakeSession(d, w.date, w.week, w.session_key);
+    session.sets.push({ id: d.seq++, ...writes.set, created_at: new Date().toISOString() });
+    putState(d, writes.state);
+    await store.save();
+    reply.sessionLogId = session.id;
+    return reply;
+  },
+
+  'DELETE /api/set': async (body) =>
+    store.update((d) => {
+      for (const s of d.sessions) {
+        const i = s.sets.findIndex((r) => r.id === int(body.id));
+        if (i >= 0) {
+          s.sets.splice(i, 1);
+          s.sets.forEach((r, n) => { r.set_index = n + 1; });
+          break;
+        }
+      }
+      return { ok: true };
+    }),
+
+  'POST /api/shorthand': async (body) => {
+    const date = body.date || todayISO();
+    const { parsed, input, error } = fromShorthand(body.line, date);
+    if (error) return { ok: false, parsed, error };
+    if (body.preview) return { ok: true, parsed };
+    const res = await routes['POST /api/set'](input);
+    return { ...res, parsed };
+  },
+
+  'POST /api/session/end': async (body) => {
+    const d = await requireBlock();
+    const { reply, writes } = endSession(snapOf(d), body);
+    const session = d.sessions.find((s) => s.id === writes.sessionId);
+    if (session) {
+      session.status = writes.status;
+      session.notes = writes.notes;
+      session.ended_at = new Date().toISOString();
+    }
+    for (const st of writes.states) putState(d, st);
+    await store.save();
+    return reply;
+  },
+
+  'POST /api/session/status': async (body) => {
+    const d = await requireBlock();
+    const date = body.date || todayISO();
+    const key = body.sessionKey || sessionKeyForDate(date);
+    const s = findOrMakeSession(d, date, weekOf(d.block.start_date, date) || 1, key);
+    s.status = body.status;
+    s.notes = body.notes || null;
+    await store.save();
+    return { ok: true };
+  },
+
+  'POST /api/cardio': async (body) => {
+    const d = await requireBlock();
+    const date = body.date || todayISO();
+    const week = weekOf(d.block.start_date, date) || 1;
+    d.cardio.push({
+      id: d.seq++, date, week,
+      type: body.type, detail: body.detail || null,
+      distance_m: num(body.distanceM), duration_sec: int(body.durationSec),
+      avg_hr: int(body.avgHr), next_morning_pain: int(body.nextMorningPain),
+      completed: body.completed === false ? 0 : 1, notes: body.notes || null,
+      created_at: new Date().toISOString(),
+    });
+    d.cardio.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id));
+    await store.save();
+    return { ok: true, gate: runGate(snapOf(d), week + 1) };
+  },
+
+  'POST /api/cardio/pain': async (body) => {
+    const d = await requireBlock();
+    const row = d.cardio.find((c) => c.id === int(body.id));
+    if (row) row.next_morning_pain = int(body.nextMorningPain);
+    await store.save();
+    return { ok: true, gate: runGate(snapOf(d), weekOf(d.block.start_date, todayISO()) || 1) };
+  },
+
+  'GET /api/cardio': async () => {
+    const d = await requireBlock();
+    return {
+      rows: d.cardio,
+      awaitingPain: d.cardio.filter((r) => r.type === 'run' && r.next_morning_pain == null),
+      gate: runGate(snapOf(d), weekOf(d.block.start_date, todayISO()) || 1),
+    };
+  },
+
+  'POST /api/checkin': async (body) => {
+    const d = await requireBlock();
+    const date = body.date || todayISO();
+    const week = weekOf(d.block.start_date, date) || 1;
+    const row = {
+      date, week,
+      bodyweight: num(body.bodyweight), waist: num(body.waist),
+      sleep_hours: num(body.sleepHours), energy: int(body.energy),
+      mobility_done: body.mobilityDone ? 1 : 0,
+      pain_back: int(body.painBack), pain_hip: int(body.painHip), pain_shoulder: int(body.painShoulder),
+      notes: body.notes || null,
+    };
+    const existing = d.checkins.find((c) => c.date === date);
+    if (existing) Object.assign(existing, row);
+    else {
+      d.checkins.push({ id: d.seq++, ...row, created_at: new Date().toISOString() });
+      d.checkins.sort((a, b) => (a.date < b.date ? -1 : 1));
+    }
+    await store.save();
+    return { ok: true, checkin: d.checkins.find((c) => c.date === date) };
+  },
+
+  'GET /api/checkin': async () => ({ rows: (await requireBlock()).checkins }),
+
+  'POST /api/test': async (body) => {
+    const d = await requireBlock();
+    const week = int(body.week);
+    const row = { week, test_key: body.testKey, value: num(body.value), raw: body.raw || null, notes: body.notes || null };
+    const existing = d.tests.find((t) => t.week === week && t.test_key === body.testKey);
+    if (existing) Object.assign(existing, row);
+    else d.tests.push({ id: d.seq++, ...row, created_at: new Date().toISOString() });
+    await store.save();
+    return { ok: true, rows: d.tests };
+  },
+
+  'GET /api/test': async () => ({ rows: (await requireBlock()).tests, tests: TESTS, note: TESTS_NOTE }),
+
+  'GET /api/review': async (_b, params) => {
+    const d = await requireBlock();
+    const week = int(params.get('week')) || weekOf(d.block.start_date, todayISO()) || 1;
+    return weeklyReview(snapOf(d), week);
+  },
+
+  'GET /api/goals': async () => {
+    const d = await requireBlock();
+    return scoreGoals(snapOf(d), { asOfWeek: weekOf(d.block.start_date, todayISO()) || 1 });
+  },
+
+  'GET /api/block-review': async () => blockReview(snapOf(await requireBlock())),
+
+  'GET /api/dashboard': async () => {
+    const d = await requireBlock();
+    const week = weekOf(d.block.start_date, todayISO()) || 1;
+    const gate = runGate(snapOf(d), week);
+    return {
+      week, weeks: BLOCK_WEEKS,
+      attendance: attendance(snapOf(d)),
+      goals: scoreGoals(snapOf(d), { asOfWeek: week }),
+      runWeek: gate.runWeek, behindBy: gate.behindBy,
+      awaitingPain: d.cardio.filter((r) => r.type === 'run' && r.next_morning_pain == null),
+      lifts: liftsForWeek(snapOf(d), week),
+      checkinToday: d.checkins.some((c) => c.date === todayISO()),
+    };
+  },
+
+  'GET /api/export': () => store.exportDoc(),
+
+  'POST /api/import': async (body) => ({ ok: true, summary: await store.importDoc(body.doc) }),
+
+  'GET /api/prompt': async () => {
+    const res = await fetch('coach-prompt.txt');
+    if (!res.ok) fail('Coach prompt not cached yet — open the app once with a connection.', 503);
+    return { text: await res.text() };
+  },
+
+  'GET /api/storage': async () => {
+    const d = await doc();
+    let estimate = null;
+    try {
+      if (navigator.storage?.estimate) estimate = await navigator.storage.estimate();
+    } catch { /* not supported */ }
+    return {
+      savedAt: d.savedAt,
+      persistent: await navigator.storage?.persisted?.().catch(() => false) ?? false,
+      warning: store.storageWarning,
+      usageBytes: estimate?.usage ?? null,
+      counts: {
+        sessions: d.sessions.length,
+        sets: d.sessions.reduce((a, s) => a + (s.sets?.length ?? 0), 0),
+        cardio: d.cardio.length,
+        checkins: d.checkins.length,
+        tests: d.tests.length,
+      },
+    };
+  },
+};
+
+/** Same shape as fetch-based api(): api(path, body, method). */
+export async function api(path, body, method) {
+  const verb = method || (body ? 'POST' : 'GET');
+  const [pathname, query = ''] = path.split('?');
+  const params = new URLSearchParams(query);
+  const handler = routes[`${verb} ${pathname}`];
+  if (!handler) fail(`no such endpoint: ${verb} ${pathname}`, 404);
+  return handler(body, params);
+}

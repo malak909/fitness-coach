@@ -1,0 +1,336 @@
+// Zero-dependency HTTP server for the PC. All training logic lives in core/ and is
+// shared with the phone app; this file is only the SQLite adapter plus routing.
+// Run: node server.mjs   (or start.cmd on Windows)
+
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { join, dirname, normalize, extname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { networkInterfaces } from 'node:os';
+
+import {
+  SESSIONS, WARMUP, COOLDOWN, RUN_PROGRESSION, RUN_RULES, BLOCK_PHASES,
+  TESTS, TESTS_NOTE, WEEK8_GOALS, SESSION_RULES, PAIN_SCALE, ALL_EXERCISES,
+  BLOCK_WEEKS, MAIN_LIFTS, weekOf,
+} from './core/plan.mjs';
+import { restFor } from './core/progression.mjs';
+import { weeklyReview, scoreGoals, runGate, blockReview, attendance, liftsForWeek } from './core/analysis.mjs';
+import {
+  dayPlan, logSet, endSession, fromShorthand, todayISO, sessionKeyForDate,
+} from './core/engine.mjs';
+import { q, openSession, setting, putSetting } from './db.mjs';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const PUBLIC = join(here, 'public');
+const PORT = Number(process.env.PORT || 4178);
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.webmanifest': 'application/manifest+json',
+};
+
+const num = (x) => (x === '' || x == null ? null : Number(x));
+const int = (x) => (x === '' || x == null ? null : Math.round(Number(x)));
+
+function requireBlock() {
+  const b = q.activeBlock.get();
+  if (!b) throw Object.assign(new Error('No active block. Start one first.'), { status: 409, code: 'no_block' });
+  return b;
+}
+
+/** Load the whole active block into the plain shape core/ expects. */
+function snapshot() {
+  const block = requireBlock();
+  return {
+    block,
+    sessions: q.sessionsInBlock.all(block.id).map((s) => ({ ...s, sets: q.setsFor.all(s.id) })),
+    cardio: q.cardioInBlock.all(block.id),
+    checkins: q.checkinsInBlock.all(block.id),
+    tests: q.testsInBlock.all(block.id),
+    states: q.statesInBlock.all(block.id),
+  };
+}
+
+function persistSet(blockId, writes) {
+  const s = writes.session;
+  const log = openSession(blockId, s.date, s.week, s.session_key);
+  const r = writes.set;
+  q.insertSet.run(
+    log.id, r.exercise_key, r.set_index, r.weight, r.reps, r.rpe,
+    r.pain_back, r.pain_hip, r.pain_shoulder, r.form_clean, r.notes,
+  );
+  const st = writes.state;
+  q.upsertState.run(
+    blockId, st.exercise_key, st.working_weight, st.week1_weight,
+    st.last_decision, st.last_reason, st.swapped_to,
+  );
+  return log.id;
+}
+
+const routes = {
+  'GET /api/plan': () => ({
+    sessions: Object.values(SESSIONS).map((s) => ({
+      key: s.key, name: s.name, focus: s.focus, day: s.day, minutes: s.minutes,
+      rest: !!s.rest, circuit: !!s.circuit, rounds: s.rounds ?? null,
+      checklist: s.checklist ?? null, circuitNote: s.circuitNote ?? null,
+      cardio: s.cardio ?? null,
+      exercises: s.exercises.map((e) => ({
+        key: e.key, name: e.name, sets: e.sets,
+        reps: e.repLow === e.repHigh ? `${e.repLow}` : `${e.repLow}–${e.repHigh}`,
+        unit: e.unit, perSide: !!e.perSide, main: !!e.main, load: e.load,
+        notes: e.notes ?? null, rest: restFor(e),
+      })),
+    })),
+    warmup: WARMUP, cooldown: COOLDOWN,
+    runProgression: RUN_PROGRESSION, runRules: RUN_RULES,
+    phases: BLOCK_PHASES, tests: TESTS, testsNote: TESTS_NOTE,
+    week8Goals: WEEK8_GOALS, sessionRules: SESSION_RULES, painScale: PAIN_SCALE,
+    mainLifts: MAIN_LIFTS.map((k) => ALL_EXERCISES[k].name),
+  }),
+
+  'GET /api/block': () => ({ block: q.activeBlock.get() ?? null, all: q.allBlocks.all(), today: todayISO() }),
+
+  'POST /api/block': (body) => {
+    q.deactivateBlocks.run();
+    q.insertBlock.run(
+      body.label || `8-week block from ${body.startDate}`,
+      body.startDate, BLOCK_WEEKS, num(body.startWeight), num(body.startWaist),
+    );
+    const b = q.activeBlock.get();
+    q.upsertRunState.run(b.id, 1, 0);
+    return { ok: true, block: b };
+  },
+
+  'GET /api/day': (_b, url) => dayPlan(snapshot(), url.searchParams.get('date') || todayISO()),
+
+  'POST /api/set': (body) => {
+    const snap = snapshot();
+    const { reply, writes } = logSet(snap, body);
+    reply.sessionLogId = persistSet(snap.block.id, writes);
+    return reply;
+  },
+
+  'DELETE /api/set': (body) => {
+    q.deleteSet.run(int(body.id));
+    return { ok: true };
+  },
+
+  'POST /api/shorthand': (body) => {
+    const date = body.date || todayISO();
+    const { parsed, input, error } = fromShorthand(body.line, date);
+    if (error) return { ok: false, parsed, error };
+    if (body.preview) return { ok: true, parsed };
+    const snap = snapshot();
+    const { reply, writes } = logSet(snap, input);
+    reply.sessionLogId = persistSet(snap.block.id, writes);
+    return { ...reply, parsed };
+  },
+
+  'POST /api/session/end': (body) => {
+    const snap = snapshot();
+    const { reply, writes } = endSession(snap, body);
+    q.endSession.run(writes.status, writes.notes, writes.sessionId);
+    for (const st of writes.states) {
+      q.upsertState.run(
+        snap.block.id, st.exercise_key, st.working_weight, st.week1_weight,
+        st.last_decision, st.last_reason, st.swapped_to,
+      );
+    }
+    return reply;
+  },
+
+  'POST /api/session/status': (body) => {
+    const block = requireBlock();
+    const date = body.date || todayISO();
+    const key = body.sessionKey || sessionKeyForDate(date);
+    const log = openSession(block.id, date, weekOf(block.start_date, date) || 1, key);
+    q.endSession.run(body.status, body.notes || null, log.id);
+    return { ok: true };
+  },
+
+  'POST /api/cardio': (body) => {
+    const block = requireBlock();
+    const date = body.date || todayISO();
+    const week = weekOf(block.start_date, date) || 1;
+    q.insertCardio.run(
+      block.id, date, week, body.type, body.detail || null,
+      num(body.distanceM), int(body.durationSec), int(body.avgHr),
+      int(body.nextMorningPain), body.completed === false ? 0 : 1, body.notes || null,
+    );
+    return { ok: true, gate: runGate(snapshot(), week + 1) };
+  },
+
+  'POST /api/cardio/pain': (body) => {
+    q.setNextMorningPain.run(int(body.nextMorningPain), int(body.id));
+    const snap = snapshot();
+    return { ok: true, gate: runGate(snap, weekOf(snap.block.start_date, todayISO()) || 1) };
+  },
+
+  'GET /api/cardio': () => {
+    const snap = snapshot();
+    return {
+      rows: snap.cardio,
+      awaitingPain: snap.cardio.filter((r) => r.type === 'run' && r.next_morning_pain == null),
+      gate: runGate(snap, weekOf(snap.block.start_date, todayISO()) || 1),
+    };
+  },
+
+  'POST /api/checkin': (body) => {
+    const block = requireBlock();
+    const date = body.date || todayISO();
+    q.upsertCheckin.run(
+      block.id, date, weekOf(block.start_date, date) || 1,
+      num(body.bodyweight), num(body.waist), num(body.sleepHours), int(body.energy),
+      body.mobilityDone ? 1 : 0,
+      int(body.painBack), int(body.painHip), int(body.painShoulder), body.notes || null,
+    );
+    return { ok: true, checkin: q.checkinOn.get(block.id, date) };
+  },
+
+  'GET /api/checkin': () => ({ rows: q.checkinsInBlock.all(requireBlock().id) }),
+
+  'POST /api/test': (body) => {
+    const block = requireBlock();
+    q.upsertTest.run(block.id, int(body.week), body.testKey, num(body.value), body.raw || null, body.notes || null);
+    return { ok: true, rows: q.testsInBlock.all(block.id) };
+  },
+
+  'GET /api/test': () => ({ rows: q.testsInBlock.all(requireBlock().id), tests: TESTS, note: TESTS_NOTE }),
+
+  'GET /api/review': (_b, url) => {
+    const snap = snapshot();
+    const week = int(url.searchParams.get('week')) || weekOf(snap.block.start_date, todayISO()) || 1;
+    return weeklyReview(snap, week);
+  },
+
+  'GET /api/goals': () => {
+    const snap = snapshot();
+    return scoreGoals(snap, { asOfWeek: weekOf(snap.block.start_date, todayISO()) || 1 });
+  },
+
+  'GET /api/block-review': () => blockReview(snapshot()),
+
+  'GET /api/dashboard': () => {
+    const snap = snapshot();
+    const week = weekOf(snap.block.start_date, todayISO()) || 1;
+    const gate = runGate(snap, week);
+    return {
+      week, weeks: BLOCK_WEEKS,
+      attendance: attendance(snap),
+      goals: scoreGoals(snap, { asOfWeek: week }),
+      runWeek: gate.runWeek, behindBy: gate.behindBy,
+      awaitingPain: snap.cardio.filter((r) => r.type === 'run' && r.next_morning_pain == null),
+      lifts: liftsForWeek(snap, week),
+      checkinToday: snap.checkins.some((c) => c.date === todayISO()),
+    };
+  },
+
+  'GET /api/export': () => {
+    const snap = snapshot();
+    return { exportedAt: new Date().toISOString(), ...snap };
+  },
+
+  // Your filled-in prompt if it's here, else the public template.
+  'GET /api/prompt': async () => {
+    for (const f of ['coach-prompt.txt', 'coach-prompt.template.txt']) {
+      try {
+        return { text: await readFile(join(here, f), 'utf8'), filled: f === 'coach-prompt.txt' };
+      } catch { /* try the next one */ }
+    }
+    throw Object.assign(new Error('No coach prompt file found.'), { status: 404 });
+  },
+
+  'GET /api/settings': () => ({
+    barWeight: setting('barWeight', '45'),
+    trapBarWeight: setting('trapBarWeight', '45'),
+  }),
+
+  'POST /api/settings': (body) => {
+    for (const [k, v] of Object.entries(body)) putSetting(k, v);
+    return { ok: true };
+  },
+};
+
+async function readBody(req) {
+  const chunks = [];
+  let size = 0;
+  for await (const c of req) {
+    size += c.length;
+    if (size > 1_000_000) throw Object.assign(new Error('body too large'), { status: 413 });
+    chunks.push(c);
+  }
+  if (!chunks.length) return {};
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    throw Object.assign(new Error('invalid JSON body'), { status: 400 });
+  }
+}
+
+const server = createServer(async (req, res) => {
+  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  const key = `${req.method} ${url.pathname}`;
+  const send = (code, obj) => {
+    res.writeHead(code, { 'content-type': MIME['.json'], 'cache-control': 'no-store' });
+    res.end(JSON.stringify(obj));
+  };
+
+  if (routes[key]) {
+    try {
+      send(200, await routes[key](req.method === 'GET' ? null : await readBody(req), url));
+    } catch (err) {
+      send(err.status || 500, { error: err.message, code: err.code ?? null });
+    }
+    return;
+  }
+
+  if (url.pathname.startsWith('/api/')) return send(404, { error: 'no such endpoint' });
+  if (req.method !== 'GET') return send(405, { error: 'method not allowed' });
+
+  // Static files.
+  //   /        -> public/  the PC app (talks to this server)
+  //   /phone/  -> dist/    the on-device app (stores in the phone's IndexedDB)
+  //   /core/*  -> core/    shared modules, for the PC app's imports
+  let base = PUBLIC;
+  let rel = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
+  if (rel === 'phone' || rel === 'phone/') {
+    res.writeHead(302, { location: '/phone/index.html' });
+    return res.end();
+  }
+  if (rel.startsWith('phone/')) { base = join(here, 'dist'); rel = rel.slice(6); }
+  else if (rel.startsWith('core/')) { base = join(here, 'core'); rel = rel.slice(5); }
+
+  const path = join(base, normalize(rel).replace(/^(\.\.[/\\])+/, ''));
+  if (!path.startsWith(base)) return send(403, { error: 'forbidden' });
+
+  try {
+    const data = await readFile(path);
+    res.writeHead(200, {
+      'content-type': MIME[extname(path)] || 'application/octet-stream',
+      'cache-control': 'no-store',
+    });
+    res.end(data);
+  } catch {
+    res.writeHead(404, { 'content-type': MIME['.txt'] });
+    res.end('not found');
+  }
+});
+
+server.listen(PORT, '0.0.0.0', () => {
+  const lan = Object.values(networkInterfaces()).flat()
+    .filter((i) => i && i.family === 'IPv4' && !i.internal && !i.address.startsWith('169.254'))
+    .map((i) => i.address);
+  console.log('');
+  console.log("  Tony's Fitness Coach");
+  console.log(`  On this PC:    http://localhost:${PORT}`);
+  for (const ip of lan) console.log(`  On your phone: http://${ip}:${PORT}`);
+  if (!q.activeBlock.get()) console.log('\n  No block yet — open the app and start one.');
+  console.log('\n  Ctrl+C to stop.\n');
+});

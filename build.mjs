@@ -1,0 +1,74 @@
+// Assembles the two deployable folders from the one source tree.
+//
+//   dist/    the phone app — runs entirely in the browser, offline, IndexedDB
+//   public/  the PC app    — same UI, talking to server.mjs over HTTP
+//
+// Both import the same core/ modules, so the training logic can never drift
+// between them. Run: node build.mjs
+
+import { mkdirSync, copyFileSync, writeFileSync, rmSync, existsSync, readdirSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { barbellIcon, ICON_SVG } from './icons.mjs';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const APP = join(here, 'app');
+const CORE = join(here, 'core');
+
+const log = (...a) => console.log(' ', ...a);
+
+function fresh(dir) {
+  if (existsSync(dir)) rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+}
+
+function copy(from, to, name, as = name) {
+  copyFileSync(join(from, name), join(to, as));
+}
+
+function copyCore(to) {
+  const dir = join(to, 'core');
+  mkdirSync(dir, { recursive: true });
+  for (const f of readdirSync(CORE)) if (f.endsWith('.mjs')) copyFileSync(join(CORE, f), join(dir, f));
+  return readdirSync(dir).length;
+}
+
+function icons(to) {
+  writeFileSync(join(to, 'icon.svg'), ICON_SVG);
+  writeFileSync(join(to, 'icon-192.png'), barbellIcon(192));
+  writeFileSync(join(to, 'icon-512.png'), barbellIcon(512));
+  writeFileSync(join(to, 'icon-180.png'), barbellIcon(180));
+  // Maskable: Android may crop the outer ~20%, so the glyph sits inside the safe area.
+  writeFileSync(join(to, 'icon-maskable-512.png'), barbellIcon(512, { inset: 0.14 }));
+}
+
+// ---------------------------------------------------------------- dist (phone)
+
+const DIST = join(here, 'dist');
+fresh(DIST);
+for (const f of ['index.html', 'styles.css', 'ui.js', 'store.js', 'sw.js', 'manifest.webmanifest']) {
+  copy(APP, DIST, f);
+}
+copy(APP, DIST, 'local-api.js', 'api.js');
+// The TEMPLATE ships, never your filled-in copy: dist/ is published to the web and
+// coach-prompt.txt carries your name, rank and duty station.
+copy(here, DIST, 'coach-prompt.template.txt', 'coach-prompt.txt');
+const nCore = copyCore(DIST);
+icons(DIST);
+writeFileSync(
+  join(DIST, '.nojekyll'),
+  '', // GitHub Pages: serve files starting with _ and skip Jekyll
+);
+log(`dist/   phone app — offline PWA, ${nCore} core modules, IndexedDB storage`);
+
+// ---------------------------------------------------------------- public (PC)
+
+const PUBLIC = join(here, 'public');
+fresh(PUBLIC);
+for (const f of ['index.html', 'styles.css', 'ui.js', 'manifest.webmanifest']) copy(APP, PUBLIC, f);
+copy(APP, PUBLIC, 'net-api.js', 'api.js');
+icons(PUBLIC);
+log('public/ PC app    — same UI over HTTP to server.mjs');
+
+console.log('\nBuilt. Phone: host dist/ on HTTPS, or open it from the PC server.');
+console.log('PC: node server.mjs\n');

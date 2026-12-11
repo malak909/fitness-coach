@@ -1,0 +1,59 @@
+name: Deploy phone app to Pages
+
+# Builds dist/ and publishes it. Push a change to plan.mjs and the app on your
+# phone updates itself the next time it has a connection.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Check the rules engine
+        run: node selftest.mjs
+
+      - name: Build
+        run: node build.mjs
+
+      - name: Check the phone build
+        run: node selftest-phone.mjs
+
+      - name: Make sure no personal details are being published
+        run: |
+          if grep -rniE 'clay kaserne|wiesbaden|malak' dist/; then
+            echo "::error::Personal details found in dist/ — not publishing."
+            exit 1
+          fi
+          echo "dist/ is clean."
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

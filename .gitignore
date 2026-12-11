@@ -1,0 +1,20 @@
+# Your training data. Never commit this — it is yours and it is the only copy.
+data/
+*.db
+*.db-shm
+*.db-wal
+
+# Your filled-in coach prompt: it carries your name, rank and duty station.
+# The public template (coach-prompt.template.txt) is what ships.
+coach-prompt.txt
+
+# Build output — GitHub Actions rebuilds it on every push.
+dist/
+public/
+
+# Exported backups
+fitness-coach-*.json
+
+node_modules/
+.DS_Store
+Thumbs.db
