@@ -10,6 +10,7 @@ import {
   mkdirSync, copyFileSync, writeFileSync, readFileSync, rmSync, existsSync, readdirSync, cpSync, statSync,
 } from 'node:fs';
 import { join, dirname } from 'node:path';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { barbellIcon, ICON_SVG } from './icons.mjs';
 import { writeAndroidIcons } from './android-icons.mjs';
@@ -90,7 +91,18 @@ function writeServiceWorkerAssets(dir) {
   if (!src.includes(marker)) {
     throw new Error('app/sw.js lost its __BUILD_ASSETS__ marker — the offline precache list would be empty.');
   }
-  writeFileSync(swPath, src.replace(marker, assets.map((a) => `\n  '${a}',`).join('')));
+  // Stamp the cache name with a hash of every shipped file. Before this, the
+  // name was a hand-kept 'v2' that never changed, so a deploy that edited files
+  // without renaming any left sw.js byte-identical: the browser saw no new
+  // worker and kept serving the old app from cache. Tony opened the app after
+  // the Full, Fast, Extended release and got the previous version.
+  // A content hash makes every real change a new worker and a fresh cache.
+  const hash = createHash('sha256');
+  for (const a of assets) hash.update(a).update(readFileSync(join(dir, a)));
+  const version = hash.digest('hex').slice(0, 12);
+  const versioned = src.replace(/const VERSION = '[^']*';/, `const VERSION = '${version}';`);
+  if (versioned === src) throw new Error("app/sw.js lost its `const VERSION = '...'` line — updates would never reach phones.");
+  writeFileSync(swPath, versioned.replace(marker, assets.map((a) => `\n  '${a}',`).join('')));
   return assets.length;
 }
 

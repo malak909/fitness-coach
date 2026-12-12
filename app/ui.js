@@ -1635,7 +1635,21 @@ async function boot() {
     // intercept those same requests. It is what makes the *web* build work
     // offline; the shell does not need it.
     if (!IN_SHELL && 'serviceWorker' in navigator && window.isSecureContext) {
-      navigator.serviceWorker.register('sw.js').catch(() => { /* not fatal */ });
+      // When a new version's worker takes over, reload once so the update shows
+      // on THIS open, not the next one. Only when a worker was already in
+      // charge: the very first install has nothing stale to replace. Never
+      // mid-workout, where a reload could eat a set being typed — the update
+      // simply lands on the next open instead.
+      const hadController = !!navigator.serviceWorker.controller;
+      let reloaded = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!hadController || reloaded || sess.session.active) return;
+        reloaded = true;
+        location.reload();
+      });
+      navigator.serviceWorker.register('sw.js')
+        .then((reg) => reg.update())
+        .catch(() => { /* not fatal */ });
     }
   }
   await render();
