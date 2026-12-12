@@ -7,7 +7,7 @@ import * as sess from './session.js';
 import { lineChart } from './chart.js';
 import { loadBreakdown } from './core/progression.mjs';
 import { mountFfe, viewFfeToday, viewFfePlan, viewFfeProgress } from './ffe-view.js';
-import { mountBlock, viewBlockToday, viewBlockProgress } from './block-view.js';
+import { mountBlock, viewBlockToday, viewBlockProgress, SHORT as BLOCK_SHORT } from './block-view.js';
 import { BUILD } from './build-info.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -1432,65 +1432,85 @@ async function viewPlan() {
     ).values()]));
   }
 
-  wrap.append(el('div', { class: 'card' }, [
-    el('h2', { text: 'Block phases' }),
-    el('div', { class: 'tablewrap' }, [tableFrom(['Weeks', 'Focus', 'Effort'],
-      p.phases.map((x) => [x.weeks, x.focus, x.effort]))]),
-  ]));
+  // Same shape as the Full, Fast, Extended Plan page: one "How it runs" card in
+  // plain lines, then one closed card per workout. The old page was five tables
+  // stacked twice as long as the other program's, which read as "nothing changed".
+  const DAY = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday' };
+  const short = (s) => BLOCK_SHORT[s.key] ?? s.name;
+  const train = p.sessions.filter((s) => !s.rest);
+  const off = p.sessions.find((s) => s.rest);
+  const line = (text, style = 'margin:4px 0') => el('p', { class: 'small', style, text: '· ' + text });
 
   wrap.append(el('div', { class: 'card' }, [
-    el('h2', { text: 'Pain scale' }),
-    ...p.painScale.map((s) => el('div', { class: 'spread', style: 'padding:7px 0;border-bottom:1px solid var(--line)' }, [
+    el('h2', { text: 'How it runs' }),
+    line(`${train.length} workouts a week, each with a home day: `
+      + train.map((s) => `${short(s)} ${DAY[s.day] ?? s.day}`).join(', ') + '.'
+      + (off ? ` ${DAY[off.day] ?? off.day} is ${off.name.toLowerCase()}${off.cardio ? ' — ' + off.cardio.label.toLowerCase() : ''}.` : '')),
+    ...p.phases.map((ph) => line(`Week${/\D/.test(ph.weeks) ? 's' : ''} ${ph.weeks} — ${ph.focus}. Effort: ${ph.effort}.`)),
+    ...p.sessionRules.map((r) => line(r)),
+    el('p', { class: 'small', style: 'margin:10px 0 2px;font-weight:600', text: 'If something hurts (pain out of 10)' }),
+    ...p.painScale.map((s) => el('div', { class: 'spread', style: 'padding:6px 0;border-bottom:1px solid var(--line);gap:10px' }, [
       el('span', { class: 'pill ' + (s.level === 'stop' ? 'stop' : s.level === 'warn' ? 'warn' : 'ok'), text: s.range }),
       el('span', { class: 'small', style: 'text-align:right;flex:1', text: s.action }),
     ])),
+    el('p', { class: 'small muted', style: 'margin-top:8px', text:
+      'Today opens on the home-day workout, and you can pick any of the others on any day and log it the same way — just like Full, Fast, Extended.' }),
   ]));
 
-  wrap.append(el('div', { class: 'card' }, [
-    el('h2', { text: 'Weekly schedule' }),
-    el('div', { class: 'tablewrap' }, [tableFrom(['Day', 'Lifting', 'Cardio', 'Time'],
-      p.sessions.map((s) => [s.day, s.name + (s.focus && !s.rest ? ` (${s.focus})` : ''),
-        s.cardio?.label ?? '—', s.minutes ? `~${s.minutes} min` : '—']))]),
-    ...p.sessionRules.map((r) => el('p', { class: 'small muted', text: '· ' + r })),
-  ]));
-
-  for (const s of p.sessions) {
-    if (!s.exercises.length && !s.checklist) continue;
+  for (const s of train) {
     const body = el('div');
-    if (s.exercises.length) {
-      body.append(el('div', { class: 'tablewrap' }, [tableFrom(['Exercise', 'Sets x reps', 'Notes'],
-        s.exercises.map((e) => [
-          e.name + (e.main ? ' ★' : ''),
-          `${e.sets} x ${e.reps}${e.unit !== 'reps' ? ' ' + e.unit : ''}${e.perSide ? '/side' : ''}`,
-          e.notes ?? '—',
-        ]))]));
+    const intro = [s.focus ? s.focus[0].toUpperCase() + s.focus.slice(1) : null,
+      s.minutes ? `about ${s.minutes} min in all` : null].filter(Boolean).join(' · ');
+    if (intro) body.append(el('p', { class: 'small muted', style: 'margin:6px 0 2px', text: intro }));
+    for (const e of s.exercises) {
+      const amount = `${e.sets} sets × ${e.reps}${e.unit === 's' ? ' s' : e.unit === 'm' ? ' m' : ''}${e.perSide ? ' a side' : ''}`;
+      body.append(el('div', { style: 'padding:7px 0;border-bottom:1px solid var(--line)' }, [
+        el('div', { class: 'spread', style: 'align-items:flex-start;gap:10px' }, [
+          el('strong', { style: 'font-size:13.5px', text: e.name }),
+          el('span', { class: 'small muted', style: 'white-space:nowrap', text: amount }),
+        ]),
+        el('div', { class: 'small muted', text: (e.main ? 'Main lift · ' : '') + 'rest ' + e.rest }),
+        e.notes ? el('div', { class: 'small', style: 'margin-top:3px', text: e.notes }) : null,
+      ]));
     }
-    if (s.checklist) {
-      body.append(el('div', {}, s.checklist.map((c) => el('p', { class: 'small', text: '· ' + c }))));
-      if (s.circuitNote) body.append(el('p', { class: 'small muted', text: s.circuitNote }));
+    for (const c of s.checklist ?? []) {
+      body.append(el('div', { class: 'small', style: 'padding:7px 0;border-bottom:1px solid var(--line)', text: c }));
     }
-    wrap.append(collapsible(`${s.day} — ${s.name}`, body));
+    // The recovery circuit's note already says what the cardio is.
+    if (s.circuitNote) body.append(el('p', { class: 'small muted', style: 'margin:6px 0 0', text: s.circuitNote }));
+    else if (s.cardio) {
+      body.append(el('p', { class: 'small muted', style: 'margin:6px 0 0', text: `Cardio: ${s.cardio.label}`
+        + (s.cardio.type === 'run' ? ' — the week-by-week intervals are under Return-to-run, below.' : '.') }));
+    }
+    wrap.append(collapsible(`${short(s)} — ${DAY[s.day] ?? s.day}`, body));
   }
 
   wrap.append(collapsible(p.warmup.title,
     el('div', {}, p.warmup.steps.map((x, i) => el('p', { class: 'small', text: `${i + 1}. ${x}` })))));
   wrap.append(collapsible(p.cooldown.title, el('p', { class: 'small', text: p.cooldown.text })));
 
-  wrap.append(el('div', { class: 'card' }, [
-    el('h2', { text: 'Return-to-run progression' }),
-    el('div', { class: 'tablewrap' }, [tableFrom(['Week', 'Tue (Run 1)', 'Thu (Run 2)', 'Sat (long)'],
-      p.runProgression.map((r) => [r.label, r.run1, r.run2, r.run3]))]),
-    ...p.runRules.map((r) => el('p', { class: 'small muted', text: '· ' + r })),
-  ]));
+  // Week by week, as lines a phone can show — the old four-column table ran off
+  // the right edge.
+  const runDay = Object.fromEntries(p.sessions.filter((s) => s.cardio?.runSlot).map((s) => [s.cardio.runSlot, s.day]));
+  const runBody = el('div', {}, [
+    el('p', { class: 'small', style: 'margin:6px 0', text:
+      'Move up a week only if the back and hips are at 3/10 or below the morning after every run. Otherwise repeat the week.' }),
+  ]);
+  for (const r of p.runProgression) {
+    runBody.append(el('div', { style: 'padding:7px 0;border-bottom:1px solid var(--line)' }, [
+      el('strong', { style: 'font-size:13.5px', text: 'Week ' + r.label }),
+      ...[r.run1, r.run2, r.run3].map((x, i) => el('div', { class: 'small', text: `Run ${i + 1} (${runDay[i + 1] ?? '—'}): ${x}` })),
+    ]));
+  }
+  runBody.append(...p.runRules.map((r) => el('p', { class: 'small muted', style: 'margin:6px 0 0', text: '· ' + r })));
+  wrap.append(collapsible('Return-to-run progression', runBody));
 
-  wrap.append(el('div', { class: 'card' }, [
-    el('h2', { text: 'Tests' }),
-    ...p.tests.map((t) => el('p', { class: 'small', text: `· ${t.name} (${t.unit})` })),
+  wrap.append(collapsible('Tests (week 1 and week 8)', el('div', {}, [
+    ...p.tests.map((t) => el('p', { class: 'small', style: 'margin:4px 0', text: `· ${t.name} (${t.unit})` })),
     el('p', { class: 'small muted', text: p.testsNote }),
-  ]));
+  ])));
 
-  wrap.append(el('div', { class: 'card' }, [
-    el('h2', { text: 'Coach prompt' }),
+  wrap.append(collapsible('Coach prompt', el('div', {}, [
     el('p', { class: 'small muted', text: "Paste into a Claude Project's instructions. Fill the [brackets] first." }),
     el('button', {
       class: 'btn sm', text: 'Copy prompt',
@@ -1502,7 +1522,7 @@ async function viewPlan() {
         } catch (e) { toast(e.message, 'warn'); }
       },
     }),
-  ]));
+  ])));
 
   wrap.append(await dataCard());
   return wrap;

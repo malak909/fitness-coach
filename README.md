@@ -155,7 +155,9 @@ sets logged inline, any logged set fixable with a tap — and the same row of
 workouts at the top, so **any workout can be opened and logged on any day**.
 The plan pins each one to a weekday; the row marks which is today's and ticks
 the ones already done this week. The two checklist days (Wednesday recovery,
-Saturday mobility) have no sets and finish with the same button.
+Saturday mobility) have no sets and finish with the same button. Its Plan page
+has the same shape as well: one short "How it runs" card in plain lines, then
+one closed card per workout, instead of the stacked tables it used to be.
 
 Each program keeps its own logs, and neither can erase the other's: starting
 an 8-week block clears only that block's previous training log. The Full,
@@ -268,7 +270,8 @@ which points were estimated rather than measured.
 miss either and the verdict says the next block changes exercises, not load, regardless
 of the other five.
 
-**Plan** — the whole block as reference, the coach prompt, and your data controls.
+**Plan** — how the block runs, one card per workout, the run progression, the coach
+prompt, and your data controls.
 
 ## The rules it enforces
 

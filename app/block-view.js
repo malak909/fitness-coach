@@ -31,7 +31,7 @@ let picked = null; // workout opened from the switcher; null = whatever today ca
 const fmt = (n) => (n == null ? '—' : Number.isInteger(n) ? String(n) : String(Math.round(n * 10) / 10));
 
 // Chip labels: the plan's own names are too long for a row of buttons.
-const SHORT = {
+export const SHORT = {
   lowerA: 'Lower A', upperA: 'Upper A', recovery: 'Recovery',
   lowerB: 'Lower B', upperB: 'Upper B', mobility: 'Mobility', off: 'Rest',
 };
