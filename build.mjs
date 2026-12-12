@@ -6,7 +6,9 @@
 // Both import the same core/ modules, so the training logic can never drift
 // between them. Run: node build.mjs
 
-import { mkdirSync, copyFileSync, writeFileSync, rmSync, existsSync, readdirSync, cpSync } from 'node:fs';
+import {
+  mkdirSync, copyFileSync, writeFileSync, readFileSync, rmSync, existsSync, readdirSync, cpSync, statSync,
+} from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { barbellIcon, ICON_SVG } from './icons.mjs';
@@ -47,7 +49,9 @@ function icons(to) {
 
 const DIST = join(here, 'dist');
 fresh(DIST);
-for (const f of ['index.html', 'styles.css', 'ui.js', 'store.js', 'sw.js', 'manifest.webmanifest']) {
+for (const f of [
+  'index.html', 'styles.css', 'ui.js', 'session.js', 'plates.js', 'store.js', 'sw.js', 'manifest.webmanifest',
+]) {
   copy(APP, DIST, f);
 }
 copy(APP, DIST, 'local-api.js', 'api.js');
@@ -60,7 +64,35 @@ writeFileSync(
   join(DIST, '.nojekyll'),
   '', // GitHub Pages: serve files starting with _ and skip Jekyll
 );
-log(`dist/   phone app — offline PWA, ${nCore} core modules, IndexedDB storage`);
+
+// The service worker's precache list is generated from what actually landed in
+// dist/, so a new module can never be left out of the offline bundle.
+const nAssets = writeServiceWorkerAssets(DIST);
+
+log(`dist/   phone app — offline PWA, ${nCore} core modules, ${nAssets} precached files`);
+
+function listFiles(dir, prefix = '') {
+  const out = [];
+  for (const name of readdirSync(dir).sort()) {
+    const full = join(dir, name);
+    if (statSync(full).isDirectory()) out.push(...listFiles(full, `${prefix}${name}/`));
+    else out.push(prefix + name);
+  }
+  return out;
+}
+
+function writeServiceWorkerAssets(dir) {
+  const swPath = join(dir, 'sw.js');
+  // Not itself (a worker caching itself defeats updates) and not the Pages marker.
+  const assets = listFiles(dir).filter((f) => f !== 'sw.js' && f !== '.nojekyll');
+  const src = readFileSync(swPath, 'utf8');
+  const marker = '/* __BUILD_ASSETS__ */';
+  if (!src.includes(marker)) {
+    throw new Error('app/sw.js lost its __BUILD_ASSETS__ marker — the offline precache list would be empty.');
+  }
+  writeFileSync(swPath, src.replace(marker, assets.map((a) => `\n  '${a}',`).join('')));
+  return assets.length;
+}
 
 // ------------------------------------------------- android assets (the shell)
 
@@ -84,7 +116,9 @@ if (existsSync(join(here, 'android'))) {
 
 const PUBLIC = join(here, 'public');
 fresh(PUBLIC);
-for (const f of ['index.html', 'styles.css', 'ui.js', 'manifest.webmanifest']) copy(APP, PUBLIC, f);
+for (const f of ['index.html', 'styles.css', 'ui.js', 'session.js', 'plates.js', 'manifest.webmanifest']) {
+  copy(APP, PUBLIC, f);
+}
 copy(APP, PUBLIC, 'net-api.js', 'api.js');
 icons(PUBLIC);
 log('public/ PC app    — same UI over HTTP to server.mjs');

@@ -76,7 +76,7 @@ ok('4th set closes the exercise with GO UP', last.call.includes('GO UP'), last.c
 
 const sh = await api('/api/shorthand', { line: 'rdl 60x12 rpe 7 pain 1', date: mon });
 ok('shorthand matched', sh.parsed?.exerciseKey === 'db_rdl', sh.call);
-ok('dumbbell call format', sh.call.includes('one in each hand'), sh.call);
+ok('dumbbell call names both hands', sh.call.includes('in each hand'), sh.call);
 
 const flag = await api('/api/set', { date: mon, exerciseKey: 'pallof', weight: 40, reps: 10, rpe: 6, painBack: 7 });
 ok('pain 7 stops the movement', flag.stop === true, flag.call);

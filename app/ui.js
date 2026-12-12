@@ -3,6 +3,7 @@
 // `api` comes from the build: net-api.js talks to the PC server over HTTP,
 // local-api.js runs the same routes on-device against IndexedDB. Same signature.
 import { api, isLocal } from './api.js';
+import * as sess from './session.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const el = (t, props = {}, kids = []) => {
@@ -31,6 +32,17 @@ function toast(msg, kind = '') {
 
 const state = { tab: 'today', plan: null, day: null, draft: {}, logTab: 'cardio' };
 const todayISO = () => new Date().toLocaleDateString('en-CA');
+
+// An explicit date to work on, for the session you forgot to log on the day.
+// Both API implementations already take ?date=; this is the UI passing it.
+// It lives in the URL so a reload keeps it, and viewToday() shows a banner
+// whenever it is not today — sets get written against this date, so it must be
+// impossible to mistake last Monday's screen for this morning's.
+const VIEW_DATE = (() => {
+  const d = new URLSearchParams(location.search).get('date');
+  return d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null;
+})();
+const dayQuery = () => (VIEW_DATE ? `/api/day?date=${VIEW_DATE}` : '/api/day');
 const fmtW = (n) => (n == null ? '—' : (Number.isInteger(n) ? n : Math.round(n * 10) / 10));
 const painClass = (p) => (p == null ? '' : p >= 6 ? 'stop' : p >= 4 ? 'warn' : 'ok');
 
@@ -45,12 +57,57 @@ $('#tabs').addEventListener('click', (e) => {
 });
 $('#tb-refresh').addEventListener('click', () => render(true));
 
+// The session screen is handed the same helpers the rest of the UI uses, rather
+// than importing ui.js back — that would be a cycle.
+sess.configure({
+  el, toast, api,
+  refresh: () => render(),
+  finish: () => endSessionNow(),
+});
+
+async function endSessionNow() {
+  const date = state.day?.date ?? todayISO();
+  try {
+    const res = await api('/api/session/end', { date });
+    sess.leave();
+    showEndSession(res);
+  } catch (e) {
+    toast(e.message, 'warn');
+  }
+}
+
 async function render(force) {
   const view = $('#view');
   if (force || !state.plan) {
     view.innerHTML = '<div class="loading">Loading…</div>';
     try { state.plan = await api('/api/plan'); } catch (e) { view.innerHTML = ''; view.append(errCard(e)); return; }
   }
+
+  // Mid-workout, the session screen owns the view. It deliberately does NOT
+  // scroll to the top on every re-render: you are standing at a rack, and having
+  // the page jump after each logged set is how you lose your place.
+  if (sess.session.active && state.tab === 'today') {
+    try {
+      const day = await api(dayQuery());
+      state.day = day;
+      setTopbar(`${day.session.name}`, `${day.weekLabel} · target RPE ${day.targetRpe}`);
+      document.body.classList.add('in-session');
+      // Hold the scroll across a re-render (logging a set must not move the
+      // page under your thumb), but start at the top when the exercise changes.
+      const y = sess.session.toTop ? 0 : window.scrollY;
+      sess.session.toTop = false;
+      view.innerHTML = '';
+      view.append(sess.renderSession(day));
+      window.scrollTo(0, y);
+      return;
+    } catch (e) {
+      sess.leave();
+      view.innerHTML = ''; view.append(errCard(e));
+      return;
+    }
+  }
+  document.body.classList.remove('in-session');
+
   try {
     const fn = { today: viewToday, log: viewLog, review: viewReview, goals: viewGoals, plan: viewPlan }[state.tab];
     const node = await fn();
@@ -117,11 +174,25 @@ function field(labelText, input) {
 // ------------------------------------------------------------ TODAY
 
 async function viewToday() {
-  const [day, dash] = await Promise.all([api('/api/day'), api('/api/dashboard')]);
+  const [day, dash] = await Promise.all([api(dayQuery()), api('/api/dashboard')]);
   state.day = day;
   setTopbar(`${day.session.day} — ${day.session.name}`, `${day.weekLabel} · target RPE ${day.targetRpe}`);
 
   const wrap = el('div');
+
+  // Loud, because every set logged from here is dated to this day, not today.
+  if (VIEW_DATE && VIEW_DATE !== todayISO()) {
+    wrap.append(el('div', { class: 'card tight' }, [
+      el('div', { class: 'callout warn' }, [
+        el('div', { text: `You are working on ${day.session.day} ${VIEW_DATE} — not today.` }),
+        el('div', { class: 'small muted', text: 'Anything you log is saved against that date.' }),
+        el('button', {
+          class: 'btn sm', text: 'Back to today',
+          onclick: () => { location.search = ''; },
+        }),
+      ]),
+    ]));
+  }
 
   // Nudges that actually matter, in priority order.
   if (dash.awaitingPain.length) {
@@ -207,18 +278,55 @@ async function viewToday() {
     wrap.append(el('div', { class: 'card' }, [el('h2', { text: day.session.name }), body]));
   }
 
-  // Lifts
+  // Lifts — a preview you can judge before committing, then one button in.
+  // Logging happens on the session screen (session.js), not here: a list of
+  // accordions is the wrong shape for something you use between working sets.
   if (day.exercises.length) {
-    const lifts = el('div', { class: 'card' }, [el('h2', { text: 'Lifts' })]);
+    const loggedSets = day.exercises.reduce((a, e) => a + e.logged.length, 0);
+    const allSets = day.exercises.reduce((a, e) => a + e.sets, 0);
+    const started = loggedSets > 0;
+
+    const lifts = el('div', { class: 'card' }, [
+      el('div', { class: 'spread' }, [
+        el('h2', { text: 'Lifts' }),
+        el('span', {
+          class: 'pill' + (loggedSets === allSets ? ' ok' : ''),
+          text: `${loggedSets}/${allSets} sets`,
+        }),
+      ]),
+    ]);
+
     if (day.week === 1) {
       lifts.append(el('p', { class: 'small muted', text: 'Week 1: find the weight that hits the bottom of the rep range at RPE 7 — about 3 reps left in the tank. Log it and the app prescribes from it.' }));
     }
-    day.exercises.forEach((ex, i) => lifts.append(exerciseCard(ex, day, i === 0 && ex.setsRemaining > 0)));
+
+    lifts.append(el('div', { class: 'preview' }, day.exercises.map((ex, i) => el('button', {
+      class: 'prev-row' + (ex.setsRemaining === 0 ? ' done' : ''),
+      onclick: () => { sess.enter(day); sess.session.idx = i; render(); },
+    }, [
+      el('span', { class: 'prev-i', text: ex.setsRemaining === 0 ? '✓' : String(i + 1) }),
+      el('span', { class: 'prev-main' }, [
+        el('span', { class: 'prev-nm', text: ex.name }),
+        el('span', { class: 'prev-call', text: ex.call }),
+      ]),
+      el('span', { class: 'prev-sets', text: `${ex.sets}×${ex.repTarget}` }),
+    ]))));
+
+    lifts.append(el('button', {
+      class: 'btn primary huge',
+      text: started
+        ? (loggedSets === allSets ? 'Review the session' : 'Continue workout')
+        : 'Start workout',
+      onclick: () => { sess.enter(day); render(); },
+    }));
+    if (!started) {
+      lifts.append(el('p', { class: 'small muted center', text: 'Warm up first — it is the card below.' }));
+    }
     wrap.append(lifts);
 
-    // Shorthand entry
-    wrap.append(el('div', { class: 'card' }, [
-      el('h2', { text: 'Shorthand' }),
+    // Shorthand still here for anyone who would rather type than tap, but out of
+    // the way: it is the fallback now, not the main path.
+    wrap.append(collapsible('Log by typing instead', el('div', {}, [
       el('p', { class: 'small muted', text: 'Type a set the way you would tell your coach.' }),
       el('div', { class: 'row' }, [
         el('input', { id: 'sh-line', placeholder: 'squat 135x10 rpe 7 pain 1', style: 'flex:1;min-width:180px', autocapitalize: 'off', autocomplete: 'off' }),
@@ -239,7 +347,7 @@ async function viewToday() {
           },
         }),
       ]),
-    ]));
+    ])));
   }
 
   // Cooldown
@@ -309,96 +417,6 @@ function checkItem(key, text) {
     row.classList.toggle('on', box.checked);
   });
   return row;
-}
-
-function exerciseCard(ex, day, startOpen) {
-  const card = el('div', { class: 'ex' + (ex.setsRemaining === 0 ? ' done' : '') + (startOpen ? ' open' : '') });
-
-  const head = el('div', { class: 'ex-head', onclick: () => card.classList.toggle('open') }, [
-    el('div', {}, [
-      el('div', { class: 'nm' }, [
-        ex.name,
-        ex.main ? el('span', { class: 'pill accent', style: 'margin-left:7px', text: 'main' }) : null,
-      ]),
-      el('div', { class: 'tg', text: `${ex.sets} x ${ex.repTarget}${ex.unit !== 'reps' ? ' ' + ex.unit : ''}${ex.perSide ? '/side' : ''} · rest ${ex.rest}` }),
-    ]),
-    el('span', { class: 'pill ' + (ex.setsRemaining === 0 ? 'ok' : ''), text: `${ex.logged.length}/${ex.sets}` }),
-  ]);
-
-  const body = el('div', { class: 'ex-body' });
-  body.append(el('div', { class: 'call', text: ex.call }));
-  if (ex.notes) body.append(el('p', { class: 'small muted', text: ex.notes }));
-  if (ex.lastDecision) {
-    body.append(el('p', { class: 'small' }, [
-      el('span', { class: 'pill ' + ruleClass(ex.lastDecision), text: ex.lastDecision }),
-      el('span', { class: 'muted', style: 'margin-left:7px', text: 'from last session' }),
-    ]));
-  }
-  if (ex.deloaded) body.append(el('p', { class: 'small muted', text: 'Deload: fewer sets, same weight.' }));
-
-  if (ex.logged.length) {
-    const list = el('div', { class: 'setlist' });
-    ex.logged.forEach((s) => {
-      list.append(el('div', {}, [
-        el('span', { text: `Set ${s.setIndex}: ${fmtW(s.weight)} x ${s.reps}${ex.perSide ? '/side' : ''}` }),
-        el('span', { class: 'muted' }, [
-          `RPE ${s.rpe ?? '—'} · pain `,
-          el('span', { class: 'pill ' + painClass(s.pain), text: String(s.pain) }),
-        ]),
-      ]));
-    });
-    body.append(el('h3', { text: 'Logged' }), list);
-  }
-
-  // Entry form
-  const id = ex.key;
-  const d = (state.draft[id] ||= { weight: ex.weight ?? '', reps: '', rpe: '', back: 0, hip: 0, shoulder: 0, form: true });
-
-  body.append(el('h3', { text: `Log set ${ex.logged.length + 1}` }));
-  body.append(el('div', { class: 'grid3' }, [
-    field(ex.load === 'bw' ? 'Added/assist (lb)' : 'Weight (lb)',
-      inputBound('number', d, 'weight', { inputmode: 'decimal', step: '2.5' })),
-    field(ex.unit === 'reps' ? 'Reps' : ex.unit === 's' ? 'Seconds' : 'Metres',
-      inputBound('number', d, 'reps', { inputmode: 'numeric' })),
-    field('RPE', inputBound('number', d, 'rpe', { inputmode: 'decimal', step: '0.5', min: '1', max: '10' })),
-  ]));
-
-  for (const [k, label] of [['back', 'Pain — lower back'], ['hip', 'Pain — hips'], ['shoulder', 'Pain — shoulder']]) {
-    body.append(el('div', { class: 'painrow' }, [
-      el('label', { text: label }),
-      painScale(`${id}-${k}`, d[k], (v) => { d[k] = v; }),
-    ]));
-  }
-
-  const formBox = el('input', { type: 'checkbox', id: `form-${id}` });
-  formBox.checked = d.form;
-  formBox.addEventListener('change', () => { d.form = formBox.checked; });
-  body.append(el('div', { class: 'inline-check', style: 'margin:10px 0' }, [
-    formBox, el('label', { for: `form-${id}`, text: 'Form stayed clean' }),
-  ]));
-
-  body.append(el('button', {
-    class: 'btn primary wide', text: 'Log set',
-    onclick: async (ev) => {
-      if (d.reps === '' || d.reps == null) return toast('Reps first.', 'warn');
-      ev.target.disabled = true;
-      try {
-        const res = await api('/api/set', {
-          date: day.date, exerciseKey: ex.key,
-          weight: d.weight === '' ? null : d.weight,
-          reps: d.reps, rpe: d.rpe === '' ? null : d.rpe,
-          painBack: d.back, painHip: d.hip, painShoulder: d.shoulder,
-          formClean: d.form,
-        });
-        toast(res.call + (res.cue ? ' ' + res.cue : ''), res.stop ? 'stop' : 'ok');
-        d.reps = ''; d.rpe = '';
-        await render(true);
-      } catch (e) { toast(e.message, 'stop'); ev.target.disabled = false; }
-    },
-  }));
-
-  card.append(head, body);
-  return card;
 }
 
 function inputBound(type, obj, key, attrs = {}) {

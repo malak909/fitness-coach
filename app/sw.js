@@ -5,26 +5,14 @@
 // IndexedDB on the phone — so the only thing the network was ever needed for was
 // fetching these files.
 
-const VERSION = 'v1';
+const VERSION = 'v2';
 const CACHE = `fitness-coach-${VERSION}`;
 
-// Keep in step with build.mjs.
-const ASSETS = [
-  './',
-  'index.html',
-  'styles.css',
-  'ui.js',
-  'api.js',
-  'store.js',
-  'manifest.webmanifest',
-  'icon.svg',
-  'icon-180.png',
-  'coach-prompt.txt',
-  'core/plan.mjs',
-  'core/progression.mjs',
-  'core/analysis.mjs',
-  'core/engine.mjs',
-];
+// Written by build.mjs from the files it actually copied into dist/.
+// It used to be a hand-kept list "in step with build.mjs", which is precisely
+// how an offline app loses a module nobody remembered to add and only fails
+// once you are at the gym with no signal.
+const ASSETS = ['./', /* __BUILD_ASSETS__ */];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(

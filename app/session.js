@@ -1,0 +1,564 @@
+// The screen you actually stand in front of between sets.
+//
+// The old UI was a list of accordions: to log one set you opened a card, typed
+// into three boxes, tapped three 0-10 pain scales (33 buttons) and a checkbox,
+// then hit Log. That is maybe twenty seconds of fiddling per set, which is the
+// documented way workout logging dies - friction, not missing features.
+//
+// So this screen does one exercise at a time and asks for the fewest taps that
+// still feed the rules engine honestly:
+//   reps     a big stepper, pre-filled with the target
+//   RPE      five buttons, not a number field
+//   pain     one button; the 0-10 joint scales only appear if you say "some"
+// A clean set is three taps. A set that hurt still collects everything
+// core/progression.mjs needs to decide GO DOWN / SWAP / STOP.
+//
+// The weight is shown as a drawn barbell, because "135 lb" is arithmetic and
+// "45 bar, one 45 each side" is an instruction.
+
+import { loadBreakdown } from './core/progression.mjs';
+import { barbellSvg, loadGlyph } from './plates.js';
+
+const REST_KEY = 'coach.rest.deadline';
+
+// Entry state per exercise, kept while the session is open so stepping away to
+// another exercise and back does not lose what you had typed.
+const drafts = new Map();
+
+export const session = { active: false, idx: 0, lastReply: null, toTop: false };
+
+let ctx = null;          // { el, toast, api, refresh, finish }
+let restTick = null;
+let wakeLock = null;
+
+export function configure(c) { ctx = c; }
+
+// ----------------------------------------------------------------- session mode
+
+export function enter(day) {
+  session.active = true;
+  session.idx = firstUnfinished(day);
+  session.toTop = true;
+  session.lastReply = null;
+  // A countdown that finished during some earlier session is stale news, and it
+  // would otherwise sit there saying "Go" before you have lifted anything.
+  if (restLeft() === 0) stopRest();
+  keepScreenAwake();
+}
+
+export function leave() {
+  session.active = false;
+  session.lastReply = null;
+  drafts.clear();
+  stopRest();
+  releaseScreen();
+}
+
+function firstUnfinished(day) {
+  const i = day.exercises.findIndex((e) => e.setsRemaining > 0);
+  return i === -1 ? 0 : i;
+}
+
+// A phone that locks every 30 seconds between sets is unusable in a gym. Best
+// effort only: not every browser has this, and the WebView may refuse it.
+async function keepScreenAwake() {
+  try {
+    if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen');
+  } catch { /* fine - the screen just dims as usual */ }
+}
+function releaseScreen() {
+  try { wakeLock?.release(); } catch { /* already gone */ }
+  wakeLock = null;
+}
+
+// ---------------------------------------------------------------- rest timer
+
+// Stored as a deadline, not a countdown, so backgrounding the app, locking the
+// phone or the WebView being suspended cannot make the timer lie.
+function startRest(seconds) {
+  localStorage.setItem(REST_KEY, String(Date.now() + seconds * 1000));
+}
+function restLeft() {
+  const at = Number(localStorage.getItem(REST_KEY) || 0);
+  if (!at) return null;
+  return Math.max(0, Math.round((at - Date.now()) / 1000));
+}
+function stopRest() {
+  localStorage.removeItem(REST_KEY);
+  if (restTick) { clearInterval(restTick); restTick = null; }
+}
+function bumpRest(delta) {
+  const at = Number(localStorage.getItem(REST_KEY) || 0);
+  if (at) localStorage.setItem(REST_KEY, String(Math.max(Date.now(), at + delta * 1000)));
+}
+const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+
+// --------------------------------------------------------------------- render
+
+export function renderSession(day) {
+  const { el } = ctx;
+  const ex = day.exercises[session.idx];
+  if (!ex) return el('div', { class: 'card', text: 'Nothing programmed for today.' });
+
+  const wrap = el('div', { class: 'sess' });
+  wrap.append(sessionHeader(day, ex));
+  wrap.append(loadPanel(day, ex));
+  wrap.append(entryPanel(day, ex));
+  wrap.append(navPanel(day, ex));
+  // What the coach said and the rest clock ride together in one sticky footer.
+  // Both belong to the set you just finished, and putting them in the flow put
+  // them below the fold — which is useless for the one thing you need to read
+  // right after logging.
+  wrap.append(footerBar());
+  return wrap;
+}
+
+function footerBar() {
+  const { el } = ctx;
+  const left = restLeft();
+  const r = session.lastReply;
+  if (!r && left == null) return el('div', { hidden: true });
+
+  const bar = el('div', { class: 'footer-bar' });
+  if (r) bar.append(replyPanel(r));
+  if (left != null) bar.append(restRow(left));
+  return bar;
+}
+
+function sessionHeader(day, ex) {
+  const { el } = ctx;
+  const total = day.exercises.length;
+  const doneSets = day.exercises.reduce((a, e) => a + e.logged.length, 0);
+  const allSets = day.exercises.reduce((a, e) => a + e.sets, 0);
+  const pct = allSets ? Math.round((doneSets / allSets) * 100) : 0;
+
+  return el('div', { class: 'sess-head' }, [
+    el('div', { class: 'sess-head-row' }, [
+      el('button', {
+        class: 'icon-btn', title: 'Back to today', 'aria-label': 'Back to today',
+        text: '‹', onclick: () => { leave(); ctx.refresh(); },
+      }),
+      // The session name is already in the title bar above; this line carries
+      // position instead. The dots below show progress, so a progress bar here
+      // only added a second blue bar that looked like the same thing.
+      el('div', { class: 'sess-where' }, [
+        el('strong', { text: `Exercise ${session.idx + 1} of ${total}` }),
+        el('span', { class: 'muted', text: ` · ${doneSets}/${allSets} sets · ${pct}%` }),
+      ]),
+      el('button', { class: 'btn ghost sm', text: 'Finish', onclick: () => ctx.finish() }),
+    ]),
+    el('div', { class: 'sess-dots' }, day.exercises.map((e, i) => el('button', {
+      class: 'dot' + (e.setsRemaining === 0 ? ' done' : '') + (i === session.idx ? ' here' : ''),
+      title: e.name, 'aria-label': e.name,
+      onclick: () => { session.idx = i; session.toTop = true; ctx.refresh(); },
+    }))),
+  ]);
+}
+
+// The weight, as a thing you can act on.
+function loadPanel(day, ex) {
+  const { el } = ctx;
+  const d = draftFor(ex);
+  const panel = el('div', { class: 'load-panel' });
+
+  const redraw = () => {
+    panel.replaceChildren(...loadPanelBody(day, ex, d, redraw));
+  };
+  redraw();
+  return panel;
+}
+
+function loadPanelBody(day, ex, d, redraw) {
+  const { el } = ctx;
+  const out = [];
+  const setNo = ex.logged.length + 1;
+
+  out.push(el('div', { class: 'ex-title' }, [
+    el('h2', { text: ex.name }),
+    el('div', { class: 'ex-sub' }, [
+      ex.main ? el('span', { class: 'pill accent', text: 'main lift' }) : null,
+      el('span', {
+        class: 'pill' + (ex.setsRemaining === 0 ? ' ok' : ''),
+        text: ex.setsRemaining === 0 ? 'all sets done' : `set ${setNo} of ${ex.sets}`,
+      }),
+      ex.deloaded ? el('span', { class: 'pill', text: 'deload' }) : null,
+    ]),
+  ]));
+
+  // Weight, adjustable. Week 1 is calibration and any week can need a change
+  // mid-session, so this is a control, not a label.
+  //
+  // Stepping starts from the empty bar rather than from zero, so the first tap
+  // on a barbell lift lands on a weight that exists.
+  const bar = ex.breakdown?.bar ?? undefined;
+  const bd = loadBreakdown({ load: ex.load, barWeight: bar }, d.weight);
+  const floor = ex.load === 'bar' ? (bar ?? 45) : 0;
+  const adjustable = ex.load !== 'band' && !(ex.load === 'bw' && d.weight == null);
+
+  out.push(el('div', { class: 'weight-row' }, [
+    adjustable ? el('button', {
+      class: 'step-btn', text: '−', 'aria-label': 'Less weight',
+      onclick: () => {
+        d.weight = Math.max(floor, (d.weight == null ? floor : Number(d.weight)) - ex.step);
+        redraw();
+      },
+    }) : null,
+    el('div', { class: 'weight-main' }, [
+      // Tappable to type: week 1 is calibration and the steppers alone would mean
+      // thirteen taps to reach 135 from nothing.
+      d.editing === 'weight'
+        ? numberInput(d.weight, {
+            step: ex.step, cls: 'num-input big', label: 'Weight in pounds',
+            onDone: (v) => { if (v != null) d.weight = Math.max(0, v); d.editing = null; redraw(); },
+          })
+        : el('button', {
+            class: 'weight-num', title: 'Tap to type the weight',
+            onclick: () => { d.editing = 'weight'; redraw(); },
+          }, [
+            el('span', { text: bd.total == null ? '—' : fmt(bd.total) }),
+            el('span', { class: 'unit', text: ' lb' }),
+          ]),
+      bd.exact === false && bd.weight != null
+        ? el('div', { class: 'small warn-text', text: `closest the plates reach to ${fmt(bd.weight)}` })
+        : null,
+      d.weight == null
+        ? el('div', { class: 'small muted', text: 'Tap to set your working weight' })
+        : null,
+    ]),
+    adjustable ? el('button', {
+      class: 'step-btn', text: '+', 'aria-label': 'More weight',
+      onclick: () => {
+        d.weight = d.weight == null ? floor : Number(d.weight) + ex.step;
+        redraw();
+      },
+    }) : null,
+  ]));
+
+  // The picture. This is the part the old screen was missing.
+  if (bd.kind === 'bar') {
+    out.push(el('div', { class: 'barbell-wrap', html: barbellSvg(bd.perSide, { bar: bd.bar }) }));
+  } else {
+    const glyph = loadGlyph(bd.kind);
+    if (glyph) out.push(el('div', { class: 'glyph-wrap', html: glyph }));
+  }
+
+  out.push(el('p', { class: 'load-plain', text: bd.plain }));
+
+  // Targets and what the rules said last time.
+  const repUnit = ex.unit === 'reps' ? 'reps' : ex.unit === 's' ? 'seconds' : 'metres';
+  out.push(el('div', { class: 'target-row' }, [
+    el('div', {}, [
+      el('span', { class: 'lbl', text: 'Target' }),
+      el('span', { text: `${ex.repTarget} ${repUnit}${ex.perSide ? ' each side' : ''} @ RPE ${day.targetRpe}` }),
+    ]),
+    ex.lastDecision ? el('div', {}, [
+      el('span', { class: 'lbl', text: 'Last session' }),
+      el('span', { class: 'pill ' + ruleClass(ex.lastDecision), text: ex.lastDecision }),
+    ]) : null,
+  ]));
+
+  if (ex.notes) out.push(el('p', { class: 'small muted', text: ex.notes }));
+
+  // Sets already banked today, so the record is visible without leaving.
+  if (ex.logged.length) {
+    out.push(el('div', { class: 'done-sets' }, ex.logged.map((s) => el('span', {
+      class: 'done-set' + (s.pain >= 4 ? ' hurt' : ''),
+      text: `${fmt(s.weight)}×${s.reps}${s.rpe != null ? ` @${s.rpe}` : ''}`,
+      title: `Set ${s.setIndex} · pain ${s.pain}`,
+    }))));
+  }
+
+  return out.filter(Boolean);
+}
+
+// Three taps for a clean set.
+function entryPanel(day, ex) {
+  const { el } = ctx;
+  const d = draftFor(ex);
+  const panel = el('div', { class: 'entry' });
+
+  const redraw = () => panel.replaceChildren(...entryBody(day, ex, d, redraw));
+  redraw();
+  return panel;
+}
+
+function entryBody(day, ex, d, redraw) {
+  const { el } = ctx;
+  const out = [];
+  const repUnit = ex.unit === 'reps' ? 'Reps' : ex.unit === 's' ? 'Seconds' : 'Metres';
+
+  // Reps: pre-filled, but always labelled with where the number came from, so a
+  // pre-fill can never be mistaken for something you actually did. After a set
+  // it carries your last one forward — that beats the target as a guess — and
+  // says so rather than still claiming to be the target.
+  const repSource = d.repsTouched
+    ? 'yours'
+    : ex.logged.length ? 'same as your last set' : 'target — change if different';
+
+  out.push(el('div', { class: 'entry-block' }, [
+    el('div', { class: 'entry-lbl' }, [
+      el('span', { text: repUnit }),
+      el('span', { class: 'muted small', text: repSource }),
+    ]),
+    el('div', { class: 'rep-row' }, [
+      el('button', {
+        class: 'step-btn', text: '−', 'aria-label': 'Fewer reps',
+        onclick: () => { d.reps = Math.max(0, d.reps - 1); d.repsTouched = true; redraw(); },
+      }),
+      d.editing === 'reps'
+        ? numberInput(d.reps, {
+            step: 1, cls: 'num-input', label: `${repUnit} completed`,
+            onDone: (v) => {
+              if (v != null) { d.reps = Math.max(0, Math.round(v)); d.repsTouched = true; }
+              d.editing = null; redraw();
+            },
+          })
+        : el('button', {
+            class: 'rep-num' + (d.repsTouched ? ' touched' : ''), text: String(d.reps),
+            title: 'Tap to type',
+            onclick: () => { d.editing = 'reps'; redraw(); },
+          }),
+      el('button', {
+        class: 'step-btn', text: '+', 'aria-label': 'More reps',
+        onclick: () => { d.reps += 1; d.repsTouched = true; redraw(); },
+      }),
+    ]),
+  ]));
+
+  // RPE as buttons. A numeric keypad for "how hard was that" is a tax.
+  out.push(el('div', { class: 'entry-block' }, [
+    el('div', { class: 'entry-lbl' }, [
+      el('span', { text: 'How hard?' }),
+      el('span', { class: 'muted small', text: rpeHint(d.rpe) }),
+    ]),
+    el('div', { class: 'chips' }, [6, 7, 8, 9, 10].map((n) => el('button', {
+      class: 'chip' + (d.rpe === n ? ' sel' : '') + (n >= 9 ? ' hard' : ''),
+      text: String(n),
+      onclick: () => { d.rpe = d.rpe === n ? null : n; redraw(); },
+    }))),
+  ]));
+
+  // Pain: one tap in the common case. The full scales appear only when needed,
+  // which is what keeps the honest answer cheap to give.
+  out.push(el('div', { class: 'entry-block' }, [
+    el('div', { class: 'entry-lbl' }, [el('span', { text: 'Any pain?' })]),
+    el('div', { class: 'chips' }, [
+      el('button', {
+        class: 'chip wide' + (!d.hurt ? ' sel ok' : ''), text: 'None',
+        onclick: () => { d.hurt = false; d.back = 0; d.hip = 0; d.shoulder = 0; redraw(); },
+      }),
+      el('button', {
+        class: 'chip wide' + (d.hurt ? ' sel warn' : ''), text: 'Some',
+        onclick: () => { d.hurt = true; redraw(); },
+      }),
+    ]),
+  ]));
+
+  if (d.hurt) {
+    for (const [k, label] of [['back', 'Lower back'], ['hip', 'Hips'], ['shoulder', 'Shoulder']]) {
+      out.push(el('div', { class: 'pain-block' }, [
+        el('div', { class: 'entry-lbl' }, [
+          el('span', { text: label }),
+          el('span', { class: 'pill ' + painClass(d[k]), text: String(d[k]) }),
+        ]),
+        el('div', { class: 'scale' }, range(0, 10).map((n) => el('button', {
+          class: (d[k] === n ? 'sel ' : '') + (n >= 6 ? 'stop' : n >= 4 ? 'warn' : ''),
+          text: String(n),
+          onclick: () => {
+            d[k] = n; redraw();
+            if (n >= 6) ctx.toast('Pain 6+: stop this movement and get it looked at.', 'stop');
+            else if (n >= 4) ctx.toast('Pain 4–5: drop the load or the range, or swap it out.', 'warn');
+          },
+        }))),
+      ]));
+    }
+  }
+
+  // Form, one tap, default held.
+  out.push(el('div', { class: 'chips form-row' }, [
+    el('button', {
+      class: 'chip wide' + (d.form ? ' sel ok' : ''), text: 'Form held',
+      onclick: () => { d.form = true; redraw(); },
+    }),
+    el('button', {
+      class: 'chip wide' + (!d.form ? ' sel warn' : ''), text: 'Form broke',
+      onclick: () => { d.form = false; redraw(); },
+    }),
+  ]));
+
+  const remaining = ex.setsRemaining;
+  out.push(el('button', {
+    class: 'btn primary huge', text: remaining === 0 ? 'Log an extra set' : `Log set ${ex.logged.length + 1}`,
+    onclick: (ev) => logSet(ev.currentTarget, day, ex, d),
+  }));
+
+  return out;
+}
+
+async function logSet(button, day, ex, d) {
+  button.disabled = true;
+  try {
+    const res = await ctx.api('/api/set', {
+      date: day.date,
+      exerciseKey: ex.key,
+      weight: d.weight == null || d.weight === '' ? null : d.weight,
+      reps: d.reps,
+      rpe: d.rpe,
+      painBack: d.back, painHip: d.hip, painShoulder: d.shoulder,
+      formClean: d.form,
+    });
+
+    session.lastReply = {
+      call: res.call, cue: res.cue ?? null, stop: !!res.stop,
+      set: `${fmt(d.weight)} × ${d.reps}`, exercise: ex.name,
+    };
+
+    // Rest starts from the confirmed set, not from opening the screen.
+    if (!res.stop) startRest(ex.restSeconds);
+
+    // Keep the weight (likely the same next set), clear what must be re-answered.
+    d.repsTouched = false;
+    d.rpe = null;
+
+    const wasLast = ex.setsRemaining <= 1;
+    await ctx.refresh();
+    if (res.stop) ctx.toast(res.call, 'stop');
+    else if (wasLast) ctx.toast(`${ex.name} done.`, 'ok');
+  } catch (e) {
+    ctx.toast(e.message, 'stop');
+    button.disabled = false;
+  }
+}
+
+// The coach talking back, right where you just logged.
+function replyPanel(r) {
+  const { el } = ctx;
+  return el('div', { class: 'reply ' + (r.stop ? 'stop' : 'ok') }, [
+    el('div', { class: 'reply-set', text: `${r.exercise} · ${r.set}` }),
+    el('div', { class: 'reply-call', text: r.call }),
+    r.cue ? el('div', { class: 'reply-cue', text: r.cue }) : null,
+  ]);
+}
+
+function navPanel(day, ex) {
+  const { el } = ctx;
+  const last = session.idx >= day.exercises.length - 1;
+  const next = day.exercises[session.idx + 1];
+
+  return el('div', { class: 'sess-nav' }, [
+    el('button', {
+      class: 'btn ghost', text: '‹ Previous', disabled: session.idx === 0,
+      onclick: () => { session.idx -= 1; session.lastReply = null; session.toTop = true; ctx.refresh(); },
+    }),
+    last
+      ? el('button', { class: 'btn', text: 'Finish workout', onclick: () => ctx.finish() })
+      : el('button', {
+          class: 'btn next-btn' + (ex.setsRemaining === 0 ? ' primary' : ''),
+          onclick: () => { session.idx += 1; session.lastReply = null; session.toTop = true; ctx.refresh(); },
+        }, [
+          // Two lines: exercise names are long and a single line either wrapped
+          // awkwardly or truncated to the point of being unrecognisable.
+          el('span', { class: 'next-lbl', text: 'Next ›' }),
+          el('span', { class: 'next-nm', text: next.name }),
+        ]),
+  ]);
+}
+
+// Never a full-screen overlay: rest belongs to the set you just did, so the
+// exercise has to stay readable behind it.
+function restRow(left) {
+  const { el } = ctx;
+  const bar = el('div', { class: 'rest-bar' + (left === 0 ? ' ready' : '') });
+  const time = el('span', { class: 'rest-time', text: left === 0 ? 'Go' : mmss(left) });
+
+  bar.append(
+    el('span', { class: 'rest-lbl', text: left === 0 ? 'Rested' : 'Rest' }),
+    time,
+    el('button', { class: 'chip sm', text: '−15', onclick: () => bumpRest(-15) }),
+    el('button', { class: 'chip sm', text: '+15', onclick: () => bumpRest(15) }),
+    el('button', { class: 'chip sm', text: 'Skip', onclick: () => { stopRest(); ctx.refresh(); } }),
+  );
+
+  if (restTick) clearInterval(restTick);
+  restTick = setInterval(() => {
+    const s = restLeft();
+    if (s == null) { clearInterval(restTick); restTick = null; return; }
+    time.textContent = s === 0 ? 'Go' : mmss(s);
+    if (s === 0) {
+      bar.classList.add('ready');
+      bar.querySelector('.rest-lbl').textContent = 'Rested';
+      clearInterval(restTick); restTick = null;
+      if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
+    }
+  }, 500);
+
+  return bar;
+}
+
+// ---------------------------------------------------------------------- bits
+
+function draftFor(ex) {
+  const existing = drafts.get(ex.key);
+  if (existing) return existing;
+  // Seed from the last set actually logged today, not from the target. It is
+  // the better guess, and it keeps the "same as your last set" label honest
+  // when the page has been reloaded mid-session and the draft is gone.
+  const last = ex.logged.length ? ex.logged[ex.logged.length - 1] : null;
+  const d = {
+    weight: last?.weight ?? ex.weight,
+    reps: last?.reps ?? ex.repLow ?? 0,
+    repsTouched: false,
+    editing: null,
+    rpe: null,
+    hurt: false, back: 0, hip: 0, shoulder: 0,
+    form: true,
+  };
+  drafts.set(ex.key, d);
+  return d;
+}
+
+/**
+ * An inline number field, used instead of window.prompt().
+ *
+ * prompt() looked fine in a browser and did absolutely nothing inside the
+ * Android shell: a WebView drops JS dialogs unless the host app implements
+ * onJsPrompt. Typing a weight is how week 1 calibration works, so "silently
+ * does nothing" was not survivable. This needs no native support, and it also
+ * gets the numeric keypad instead of a grey system box.
+ *
+ * onDone(value) receives a number, or null meaning "left unchanged".
+ */
+function numberInput(value, { step = 1, cls = 'num-input', label = 'value', onDone }) {
+  const { el } = ctx;
+  const input = el('input', {
+    class: cls, type: 'number', inputmode: 'decimal', step: String(step),
+    value: value == null ? '' : String(value), 'aria-label': label,
+  });
+
+  let settled = false;              // blur also fires after Enter; only commit once
+  const finish = (commit) => {
+    if (settled) return;
+    settled = true;
+    const raw = input.value.trim();
+    onDone(commit && raw !== '' && !Number.isNaN(Number(raw)) ? Number(raw) : null);
+  };
+
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+  });
+  input.addEventListener('blur', () => finish(true));
+  requestAnimationFrame(() => { input.focus(); input.select(); });
+  return input;
+}
+
+const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+const fmt = (n) => (n == null ? '—' : Number.isInteger(n) ? String(n) : String(Math.round(n * 10) / 10));
+const painClass = (p) => (p >= 6 ? 'stop' : p >= 4 ? 'warn' : 'ok');
+const ruleClass = (r) =>
+  r === 'GO UP' ? 'ok' : r === 'GO DOWN' ? 'warn' : (r === 'SWAP' || r === 'STOP') ? 'stop' : '';
+
+function rpeHint(rpe) {
+  if (rpe == null) return 'reps left in the tank';
+  return { 6: '4 left', 7: '3 left', 8: '2 left', 9: '1 left', 10: 'nothing left' }[rpe] ?? '';
+}

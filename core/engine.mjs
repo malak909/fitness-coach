@@ -8,7 +8,7 @@ import {
   rowIntervals, weekOf, setsForWeek, targetRpeForWeek,
 } from './plan.mjs';
 import {
-  prescribe, summarize, decide, loadingCall, restFor, increment, setPain, parseShorthand,
+  prescribe, summarize, decide, loadingCall, loadBreakdown, restFor, increment, setPain, parseShorthand,
 } from './progression.mjs';
 import { runGate } from './analysis.mjs';
 
@@ -150,7 +150,11 @@ export function logSet(snap, input) {
       cue = 'RPE too high for a working set — backing off.';
     }
     const reps = ex.repLow === ex.repHigh ? `${ex.repLow}` : `${ex.repLow}–${ex.repHigh}`;
-    call = `Set ${all.length + 1} of ${target}: ${loadingCall(ex, next)}, ${reps}${ex.perSide ? '/side' : ''}. Rest ${restFor(ex)}.`;
+    // Reps first, then the load spelled out. The old order ran the terse call
+    // straight into the rep range — "135 lb -> each side: 45, 6–10" — where the
+    // "45, 6–10" reads as one number you are meant to do something with.
+    call = `Set ${all.length + 1} of ${target} — ${reps}${ex.perSide ? '/side' : ''} reps. `
+      + `${loadBreakdown(ex, next).plain}. Rest ${restFor(ex)}.`;
   }
 
   const st = snap.states.find((s) => s.exercise_key === ex.key);

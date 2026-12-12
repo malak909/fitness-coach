@@ -29,6 +29,9 @@ jobs:
       - name: Check the rules engine
         run: node selftest.mjs
 
+      - name: Check the plate maths and the barbell drawing
+        run: node selftest-plates.mjs
+
       - name: Build
         run: node build.mjs
 

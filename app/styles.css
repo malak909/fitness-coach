@@ -126,26 +126,12 @@ input[type=checkbox] { width: 22px; height: 22px; min-height: 0; }
 .callout.warn { border-left-color: var(--warn); }
 .callout.ok { border-left-color: var(--ok); }
 .callout .big { font-size: 17px; font-weight: 600; }
-
-/* ---- exercise block ---- */
-.ex { border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: 10px; overflow: hidden; }
-.ex-head {
-  display: flex; justify-content: space-between; align-items: center; gap: 10px;
-  padding: 11px 12px; background: var(--panel-2); cursor: pointer;
-}
-.ex-head .nm { font-weight: 600; font-size: 15px; }
-.ex-head .tg { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
-.ex-body { padding: 12px; border-top: 1px solid var(--line); display: none; }
-.ex.open .ex-body { display: block; }
-.ex.done .ex-head { opacity: .62; }
 .call {
   font-size: 17px; font-weight: 700; letter-spacing: -.01em;
   padding: 10px 12px; background: rgba(79,156,249,.1);
   border: 1px solid rgba(79,156,249,.3); border-radius: 10px; margin-bottom: 10px;
 }
-.setlist { font-size: 13.5px; }
-.setlist div { padding: 5px 0; border-bottom: 1px dashed var(--line); display: flex; justify-content: space-between; gap: 8px; }
-.setlist div:last-child { border-bottom: 0; }
+
 
 /* ---- pain selector ---- */
 .painrow { margin-bottom: 10px; }
@@ -230,3 +216,232 @@ body.shell { padding-bottom: 68px; }
 body.shell #tabs { padding-bottom: 0; }
 body.shell .installbar { bottom: 76px; }
 body.shell .toast { bottom: 80px; }
+
+/* =====================================================================
+   SESSION SCREEN
+   Everything below is for the screen used between working sets. Targets are
+   big because the phone is being tapped with one hand, in a hurry, sometimes
+   with chalk on it. Nothing here is smaller than 44px of tappable height.
+   ===================================================================== */
+
+/* Mid-workout the tab bar is noise, and the screen needs the room. */
+body.in-session { padding-bottom: calc(18px + env(safe-area-inset-bottom)); }
+body.in-session #tabs { display: none; }
+
+.sess { display: flex; flex-direction: column; gap: 12px; }
+
+/* ---- where am I ---- */
+.sess-head { display: flex; flex-direction: column; gap: 8px; }
+.sess-head-row { display: flex; align-items: center; gap: 10px; }
+.sess-where { flex: 1; min-width: 0; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sess-dots { display: flex; gap: 6px; }
+.sess-dots .dot {
+  flex: 1; height: 7px; min-width: 0; padding: 0;
+  border: 0; border-radius: 4px; background: var(--panel-2); cursor: pointer;
+}
+.sess-dots .dot.done { background: var(--ok); opacity: .55; }
+.sess-dots .dot.here { background: var(--accent); }
+
+/* ---- the load ---- */
+.load-panel {
+  background: var(--panel); border: 1px solid var(--line);
+  border-radius: var(--radius); padding: 14px 12px;
+}
+.ex-title h2 { margin: 0 0 6px; font-size: 22px; letter-spacing: -.02em; }
+.ex-sub { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+
+.weight-row { display: flex; align-items: center; gap: 10px; }
+.weight-main { flex: 1; text-align: center; min-width: 0; }
+button.weight-num {
+  display: block; width: 100%; padding: 2px 0; cursor: pointer;
+  border: 0; background: none; color: inherit;
+  font-size: 42px; font-weight: 800; letter-spacing: -.03em;
+  font-variant-numeric: tabular-nums; line-height: 1.1; font-family: inherit;
+}
+button.weight-num:active { color: var(--accent); }
+.weight-num .unit { font-size: 19px; font-weight: 600; color: var(--muted); }
+.warn-text { color: var(--warn); }
+.center { text-align: center; }
+
+/* Big, because these get hit mid-set with one thumb. */
+.step-btn {
+  flex: 0 0 auto; width: 58px; height: 58px; border-radius: 50%;
+  border: 1px solid var(--line); background: var(--panel-2); color: var(--text);
+  font-size: 27px; font-weight: 600; cursor: pointer; line-height: 1;
+}
+.step-btn:active { background: var(--accent); color: #06203d; }
+
+/* ---- the drawn bar ---- */
+.barbell-wrap { margin: 10px 0 4px; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.barbell { display: block; margin: 0 auto; max-width: 100%; height: auto; color: var(--muted); }
+.glyph-wrap { display: flex; justify-content: center; margin: 8px 0 2px; }
+.glyph { width: 70px; height: 70px; }
+
+/* The sentence version, for when the picture is not enough or you are unsure. */
+.load-plain {
+  margin: 6px 0 0; text-align: center;
+  font-size: 16px; font-weight: 600; color: var(--text);
+}
+
+.target-row {
+  display: flex; flex-wrap: wrap; gap: 8px 18px;
+  margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+.target-row .lbl {
+  display: block; font-size: 11px; text-transform: uppercase;
+  letter-spacing: .05em; color: var(--muted); margin-bottom: 3px;
+}
+
+/* Sets already banked today. */
+.done-sets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.done-set {
+  font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums;
+  padding: 5px 9px; border-radius: 7px;
+  background: rgba(63,191,127,.13); border: 1px solid rgba(63,191,127,.4); color: var(--ok);
+}
+.done-set.hurt { background: rgba(232,163,61,.13); border-color: rgba(232,163,61,.45); color: var(--warn); }
+
+/* ---- entry ---- */
+.entry {
+  background: var(--panel); border: 1px solid var(--line);
+  border-radius: var(--radius); padding: 14px 12px;
+  display: flex; flex-direction: column; gap: 16px;
+}
+.entry-block { display: flex; flex-direction: column; gap: 8px; }
+.entry-lbl { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 14px; font-weight: 600; }
+
+.rep-row { display: flex; align-items: center; gap: 10px; }
+.rep-num {
+  flex: 1; min-height: 58px; border-radius: 10px; cursor: pointer;
+  border: 1px dashed var(--line); background: var(--panel-2); color: var(--muted);
+  font-size: 34px; font-weight: 800; font-variant-numeric: tabular-nums;
+}
+/* Solid once you have touched it: a pre-filled target must never look like a
+   number you actually hit. */
+.rep-num.touched { border-style: solid; border-color: var(--accent); color: var(--text); }
+
+.chips { display: flex; gap: 7px; }
+.chip {
+  flex: 1; min-height: 50px; min-width: 44px; padding: 0 6px;
+  border: 1px solid var(--line); border-radius: 10px;
+  background: var(--panel-2); color: var(--text);
+  font-size: 17px; font-weight: 700; cursor: pointer;
+}
+.chip.wide { font-size: 15px; font-weight: 600; }
+.chip.sm { flex: 0 0 auto; min-height: 36px; font-size: 13px; font-weight: 600; padding: 0 10px; }
+.chip.sel { background: var(--accent); border-color: var(--accent); color: #06203d; }
+.chip.sel.ok { background: var(--ok); border-color: var(--ok); color: #04240f; }
+.chip.sel.warn { background: var(--warn); border-color: var(--warn); color: #3a2400; }
+.chip.hard.sel { background: var(--warn); border-color: var(--warn); color: #3a2400; }
+.pain-block { display: flex; flex-direction: column; gap: 7px; }
+.form-row { margin-top: -4px; }
+
+button.btn.huge {
+  width: 100%; min-height: 60px; font-size: 18px; font-weight: 700;
+  border-radius: var(--radius); margin-top: 2px;
+}
+
+/* ---- what the coach said ---- */
+.reply {
+  border-radius: var(--radius); padding: 12px;
+  border: 1px solid rgba(63,191,127,.45); background: rgba(63,191,127,.1);
+}
+.reply.stop { border-color: rgba(226,87,76,.5); background: rgba(226,87,76,.12); }
+.reply-set { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.reply-call { font-size: 17px; font-weight: 700; margin-top: 3px; }
+.reply-cue { font-size: 14px; color: var(--muted); margin-top: 4px; }
+
+/* ---- move between exercises ---- */
+.sess-nav { display: flex; gap: 8px; }
+.sess-nav .btn { flex: 1; min-height: 50px; }
+button.btn.ghost { background: none; }
+
+/* ---- rest ----
+   Sticky, and deliberately not a full-screen overlay: rest belongs to the set
+   you just did, so the exercise has to stay readable behind it. */
+.rest-bar {
+  position: sticky; bottom: 0; z-index: 15;
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 12px; margin: 0 -2px;
+  padding-bottom: calc(10px + env(safe-area-inset-bottom));
+  background: var(--panel); border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  box-shadow: 0 -6px 18px rgba(0,0,0,.28);
+}
+.rest-bar.ready { border-color: var(--ok); }
+.rest-lbl { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.rest-time {
+  flex: 1; font-size: 26px; font-weight: 800;
+  font-variant-numeric: tabular-nums; letter-spacing: -.02em;
+}
+.rest-bar.ready .rest-time { color: var(--ok); }
+
+/* =====================================================================
+   TODAY: session preview
+   ===================================================================== */
+.preview { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 14px; }
+.prev-row {
+  display: flex; align-items: center; gap: 11px; width: 100%; text-align: left;
+  padding: 11px 12px; cursor: pointer;
+  border: 1px solid var(--line); border-radius: 10px;
+  background: var(--panel-2); color: var(--text);
+}
+.prev-row.done { opacity: .55; }
+.prev-i {
+  flex: 0 0 auto; width: 26px; height: 26px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: var(--panel); border: 1px solid var(--line);
+  font-size: 13px; font-weight: 700; color: var(--muted);
+}
+.prev-row.done .prev-i { background: var(--ok); border-color: var(--ok); color: #04240f; }
+.prev-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.prev-nm { font-size: 15px; font-weight: 600; }
+.prev-call { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prev-sets {
+  flex: 0 0 auto; font-size: 13px; font-weight: 700;
+  color: var(--muted); font-variant-numeric: tabular-nums;
+}
+
+/* ---- sticky footer: what the coach said + the rest clock ----
+   One block, because both belong to the set you just logged, and anything
+   below the fold right after tapping "Log set" may as well not exist. */
+.footer-bar {
+  position: sticky; bottom: 0; z-index: 15;
+  display: flex; flex-direction: column; gap: 1px;
+  margin: 0 -2px;
+  padding-bottom: env(safe-area-inset-bottom);
+  background: var(--panel);
+  border: 1px solid var(--accent); border-radius: var(--radius);
+  box-shadow: 0 -6px 18px rgba(0,0,0,.28);
+  overflow: hidden;
+}
+.footer-bar .reply { border: 0; border-radius: 0; }
+.footer-bar .rest-bar {
+  position: static; margin: 0; border: 0; border-radius: 0;
+  box-shadow: none; padding-bottom: 10px;
+}
+
+/* Next-exercise button: label on top, the name under it on one clipped line. */
+button.btn.next-btn {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 2px; padding: 6px 10px; line-height: 1.25;
+}
+.next-lbl { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; opacity: .8; }
+.next-nm {
+  font-size: 14px; font-weight: 600; max-width: 100%;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+/* Inline number entry, standing in for window.prompt() (which a WebView drops). */
+.num-input {
+  flex: 1; min-width: 0; min-height: 58px; border-radius: 10px;
+  border: 2px solid var(--accent); background: var(--panel-2); color: var(--text);
+  font-size: 34px; font-weight: 800; font-variant-numeric: tabular-nums;
+  text-align: center; font-family: inherit; padding: 0 6px;
+}
+.num-input.big { width: 100%; font-size: 38px; }
+/* The spinners duplicate the -/+ buttons either side and steal tap area. */
+.num-input::-webkit-outer-spin-button,
+.num-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.num-input { -moz-appearance: textfield; appearance: textfield; }

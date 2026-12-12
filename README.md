@@ -114,21 +114,42 @@ That works (v22.23.4, verified) but a Logitech update could remove it. Installin
 
 ## What it does
 
-**Today** — the session for today's weekday. Each lift shows the loading call in the
-format the prompt specifies, nothing else:
+**Today** — the session for today's weekday: what it is, how long, the ordered list of
+lifts with the weight for each, and one button into it. Nothing is logged from this
+screen; it is there so you can see what you are in for before you start.
 
-```
-145 lb -> each side: 45 + 5
-35s -> one in each hand
-pin 70
-25 on the end
-```
+**The session screen** is the one you actually stand in front of. One exercise at a
+time:
 
-Log a set and it answers with the next set's weight, reps and rest, and makes
-on-the-spot calls: bumps the weight after a set at RPE 6 at the top of the range, backs
-off at RPE 9.5+, tells you to drop or swap at pain 4–5, stops the movement at 6+.
+- **The weight, drawn.** A loaded barbell with the plates on it and the bar's own
+  weight labelled, plus the sentence version — `45 lb bar + 45 each side = 135 lb`.
+  `135 lb` is arithmetic; this is an instruction. Dumbbells, machines, landmines,
+  bands and assisted work each get their own icon and phrasing (`Set the pin to 70`).
+  Tap the number to type a weight, or use the ± buttons, which step by the right
+  increment for that lift and start from the empty bar.
+- **Three taps for a clean set.** Reps on a big stepper, pre-filled and always
+  labelled with where the number came from — the target, or the set you just did, or
+  yours once you touch it. RPE as five buttons, not a number field. Pain as one
+  button: *None* or *Some*, and the 0–10 scales for back, hip and shoulder only
+  appear if you say *Some*. The old screen asked for all of that up front — 33 pain
+  buttons per set — which is the documented way logging dies.
+- **What the coach said, where you can see it.** The reply and the rest countdown sit
+  together in a sticky footer, because the useful half of logging a set is the answer
+  that comes back.
+- **A rest timer that cannot lie.** It stores a deadline, not a countdown, so locking
+  the phone, backgrounding the app or the WebView being suspended mid-set doesn't
+  skew it. ±15s and skip.
+- The screen is kept awake while a session is open, where the browser allows it.
 
-Shorthand takes the line you'd say out loud: `squat 135x10 rpe 7 pain 1`
+Mid-session it still makes the on-the-spot calls: bumps the weight after a set at RPE 6
+at the top of the range, backs off at RPE 9.5+, tells you to drop or swap at pain 4–5,
+stops the movement at 6+.
+
+Shorthand still takes the line you'd say out loud — `squat 135x10 rpe 7 pain 1` — it is
+just folded away now, as the fallback rather than the main path.
+
+**Logging a day you missed:** add `?date=YYYY-MM-DD` to the URL. The screen says loudly
+which day you are working on, because the sets get written against that date.
 
 **End session** applies the rules, saves each decision as next session's prescription,
 and hands back tracker-ready Daily Log rows to paste into the Claude Project.
@@ -169,16 +190,20 @@ calendar your running is.
 | Path | What's in it |
 | --- | --- |
 | `core/plan.mjs` | the whole block — sessions, rep ranges, run progression, tests, goals. **Edit here to change the program.** |
-| `core/progression.mjs` | rules engine, plate math, loading calls, shorthand parser |
+| `core/progression.mjs` | rules engine, plate math, loading calls, shorthand parser. `loadBreakdown()` is the single source for every way a weight is shown — drawn, spoken or logged |
 | `core/analysis.mjs` | weekly review, goal scoring, run gate — pure, over a snapshot |
 | `core/engine.mjs` | today's prescription, the live set call, end-of-session |
-| `app/` | the UI. `local-api.js` runs core on-device; `net-api.js` talks to the server |
+| `app/ui.js` | the shell: today, log, review, goals, plan |
+| `app/session.js` | the between-sets screen — one exercise at a time, three taps a set |
+| `app/plates.js` | draws the loaded barbell from the plates core/ chose |
+| `app/` | `local-api.js` runs core on-device; `net-api.js` talks to the server |
 | `app/sw.js` | service worker — what makes it work with no signal |
 | `build.mjs` | assembles `dist/` and `public/` |
 | `icons.mjs` | generates the app icons (a tiny PNG encoder; no image tools needed) |
 | `server.mjs`, `db.mjs` | the PC server and its SQLite adapter |
 | `selftest.mjs` | `node selftest.mjs` — rules and plate math |
 | `selftest-phone.mjs` | `node selftest-phone.mjs` — the built phone app, end to end |
+| `selftest-plates.mjs` | `node selftest-plates.mjs` — 87 assertions on plate math and the drawing |
 | `data/coach.db` | PC data. Git-ignored. |
 
 ## Still open (from the doc's own list)

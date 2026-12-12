@@ -166,37 +166,99 @@ function avg(xs) {
  * Loading call. One of these formats, nothing else — the math is done here,
  * never shown as a bar + plate equation.
  */
-export function loadingCall(exercise, weight, opts = {}) {
+/**
+ * Everything needed to SHOW a load, not merely print it.
+ *
+ * One function, so the drawn barbell, the written call and the logged weight can
+ * never disagree with each other: loadingCall() below is a thin wrapper that
+ * returns this object's `text`, and the phone app draws its plate graphic from
+ * the same `perSide` array.
+ *
+ * Returns { kind, weight, total, bar, perSide, plain, text, exact }
+ *   kind     how the load is applied: bar|db|machine|landmine|bw|band|plain|unset
+ *   weight   the weight asked for
+ *   total    what it actually weighs once loaded (bar + plates x 2)
+ *   bar      the bar's own weight — kind 'bar' only
+ *   perSide  the plates for ONE sleeve, heaviest first: what you physically hang
+ *   plain    a sentence to follow while tired and mid-set, e.g.
+ *            "45 lb bar + 45 each side = 135 lb"
+ *   exact    false when the available plates cannot hit the asked-for weight
+ *   text     the terse one-line call (the long-standing format, unchanged)
+ */
+export function loadBreakdown(exercise, weight, opts = {}) {
+  const none = { bar: null, perSide: [], exact: true };
   if (weight == null) {
-    if (exercise.load === 'bw') return 'bodyweight';
-    return 'pick a weight at RPE 7';
+    return exercise.load === 'bw'
+      ? { kind: 'unset', weight: null, total: null, ...none, plain: 'Bodyweight', text: 'bodyweight' }
+      : {
+          kind: 'unset', weight: null, total: null, ...none,
+          plain: 'Pick a weight that feels like RPE 7', text: 'pick a weight at RPE 7',
+        };
   }
   switch (exercise.load) {
     case 'bar': {
       const bar = opts.barWeight ?? exercise.barWeight ?? DEFAULT_BAR;
-      if (weight <= bar) return `just the bar (${bar} lb)`;
-      const perSide = (weight - bar) / 2;
-      const { plates, achieved } = platesFor(perSide);
+      const justTheBar = {
+        kind: 'bar', weight, total: bar, bar, perSide: [],
+        plain: `Just the bar (${fmt(bar)} lb)`, text: `just the bar (${bar} lb)`,
+      };
+      if (weight <= bar) return { ...justTheBar, exact: weight === bar };
+      const { plates, achieved } = platesFor((weight - bar) / 2);
+      if (!plates.length) return { ...justTheBar, exact: false };
       const total = bar + achieved * 2;
-      if (!plates.length) return `just the bar (${bar} lb)`;
-      const note = Math.abs(total - weight) > 0.01 ? ` (nearest to ${weight})` : '';
-      return `${fmt(total)} lb -> each side: ${plates.map(fmt).join(' + ')}${note}`;
+      const exact = Math.abs(total - weight) <= 0.01;
+      const perSideText = plates.map(fmt).join(' + ');
+      return {
+        kind: 'bar', weight, total, bar, perSide: plates, exact,
+        plain: `${fmt(bar)} lb bar + ${perSideText} each side = ${fmt(total)} lb`,
+        text: `${fmt(total)} lb -> each side: ${perSideText}${exact ? '' : ` (nearest to ${weight})`}`,
+      };
     }
     case 'db':
-      return `${fmt(weight)}s -> one in each hand`;
+      return {
+        kind: 'db', weight, total: weight, ...none,
+        plain: `${fmt(weight)} lb dumbbell in each hand`, text: `${fmt(weight)}s -> one in each hand`,
+      };
     case 'machine':
-      return `pin ${fmt(weight)}`;
+      return {
+        kind: 'machine', weight, total: weight, ...none,
+        plain: `Set the pin to ${fmt(weight)}`, text: `pin ${fmt(weight)}`,
+      };
     case 'landmine':
-      return `${fmt(weight)} on the end`;
+      return {
+        kind: 'landmine', weight, total: weight, ...none,
+        plain: `${fmt(weight)} lb on the end of the bar`, text: `${fmt(weight)} on the end`,
+      };
     case 'bw':
-      if (weight > 0) return `bodyweight +${fmt(weight)}`;
-      if (weight < 0) return `assist ${fmt(Math.abs(weight))}`;
-      return 'bodyweight';
+      if (weight > 0) {
+        return {
+          kind: 'bw', weight, total: weight, ...none,
+          plain: `Bodyweight, holding ${fmt(weight)} lb`, text: `bodyweight +${fmt(weight)}`,
+        };
+      }
+      if (weight < 0) {
+        return {
+          kind: 'bw', weight, total: weight, ...none,
+          plain: `Assisted by ${fmt(Math.abs(weight))} lb`, text: `assist ${fmt(Math.abs(weight))}`,
+        };
+      }
+      return { kind: 'bw', weight, total: 0, ...none, plain: 'Bodyweight', text: 'bodyweight' };
     case 'band':
-      return 'band — pick the tension that makes the last rep hard';
+      return {
+        kind: 'band', weight, total: null, ...none,
+        plain: 'Band — pick the tension that makes the last rep hard',
+        text: 'band — pick the tension that makes the last rep hard',
+      };
     default:
-      return `${fmt(weight)} lb`;
+      return {
+        kind: 'plain', weight, total: weight, ...none,
+        plain: `${fmt(weight)} lb`, text: `${fmt(weight)} lb`,
+      };
   }
+}
+
+export function loadingCall(exercise, weight, opts = {}) {
+  return loadBreakdown(exercise, weight, opts).text;
 }
 
 /** Greedy plate selection for one side. */
@@ -221,6 +283,15 @@ export function restFor(exercise) {
   return exercise.main ? '2–3 min' : '60–90 s';
 }
 
+/**
+ * The same rest as one number, for a countdown.
+ * Takes the low end of the range: the timer exists to stop a 2-minute rest
+ * becoming 6 while you scroll, not to hold you back from starting when ready.
+ */
+export function restSecondsFor(exercise) {
+  return exercise.main ? 150 : 75;
+}
+
 /** The full prescription for one exercise on a given week. */
 export function prescribe(exercise, state, week) {
   const sets = setsForWeek(exercise, week);
@@ -234,13 +305,21 @@ export function prescribe(exercise, state, week) {
     name: exercise.name,
     sets,
     repTarget,
+    repLow: exercise.repLow,
+    repHigh: exercise.repHigh,
     unit: exercise.unit,
     perSide: !!exercise.perSide,
     main: !!exercise.main,
     notes: exercise.notes ?? null,
     weight,
+    load: exercise.load,
+    // JSON-serializable, so the PC app gets the same drawable breakdown over HTTP
+    // as the phone app gets in-process. The UI never recomputes plate math.
+    breakdown: loadBreakdown(exercise, weight),
     call: loadingCall(exercise, weight),
     rest: restFor(exercise),
+    restSeconds: restSecondsFor(exercise),
+    step: increment(exercise),
     lastDecision: state?.last_decision ?? null,
     swappedTo: state?.swapped_to ?? null,
     deloaded: week === BLOCK_WEEKS && sets < exercise.sets,
