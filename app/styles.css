@@ -445,3 +445,100 @@ button.btn.next-btn {
 .num-input::-webkit-outer-spin-button,
 .num-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .num-input { -moz-appearance: textfield; appearance: textfield; }
+
+/* ---- the sets, as rows you fill in ----
+   "3 x 10 at 185, but the third was only 8" has to be something you can SEE.
+   Every planned set gets a row; done rows say what you actually lifted and
+   whether it hit the range the progression rules care about. */
+.setrows { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.setrows-head {
+  display: flex; justify-content: space-between; align-items: baseline;
+  font-size: 13px; font-weight: 700; margin-bottom: 8px;
+}
+.setrows-head .muted { font-weight: 500; font-size: 12.5px; }
+
+.setrow {
+  display: flex; align-items: center; gap: 10px;
+  padding: 9px 10px; margin-bottom: 5px;
+  border: 1px solid var(--line); border-radius: 9px; background: var(--panel-2);
+}
+.setrow.todo { opacity: .5; }
+.setrow.next { border-color: var(--accent); border-style: dashed; background: transparent; }
+
+.sr-i {
+  flex: 0 0 auto; width: 24px; height: 24px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: var(--panel); border: 1px solid var(--line);
+  font-size: 12px; font-weight: 700; color: var(--muted);
+}
+.sr-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.sr-did { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.sr-note { font-size: 11.5px; color: var(--muted); }
+.sr-rpe { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* How the set landed. Only three outcomes matter to the rules: you hit the top
+   of the range, you were inside it, or you fell short of the bottom. */
+.setrow.done.top   { border-color: rgba(63,191,127,.5); background: rgba(63,191,127,.1); }
+.setrow.done.top   .sr-i { background: var(--ok); border-color: var(--ok); color: #04240f; }
+.setrow.done.top   .sr-note { color: var(--ok); font-weight: 600; }
+.setrow.done.short { border-color: rgba(232,163,61,.5); background: rgba(232,163,61,.1); }
+.setrow.done.short .sr-i { background: var(--warn); border-color: var(--warn); color: #3a2400; }
+.setrow.done.short .sr-note { color: var(--warn); font-weight: 600; }
+.setrow.done.ok    .sr-i { background: var(--panel); color: var(--text); }
+
+.sr-undo {
+  flex: 0 0 auto; width: 30px; height: 30px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--panel); color: var(--muted);
+  font-size: 17px; line-height: 1;
+}
+.sr-undo:active { background: var(--stop); border-color: var(--stop); color: #fff; }
+
+/* ---- changing what is on the card ---- */
+.change-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.change-row .btn { flex: 1; min-width: 110px; }
+
+/* The exercise picker. A sheet rather than a new screen, so the session behind
+   it is never lost. */
+.sheet-wrap {
+  position: fixed; inset: 0; z-index: 40;
+  background: rgba(0,0,0,.55);
+  display: flex; align-items: flex-end; justify-content: center;
+}
+.sheet {
+  width: 100%; max-width: 620px; max-height: 85vh; overflow-y: auto;
+  background: var(--bg); border: 1px solid var(--line);
+  border-radius: var(--radius) var(--radius) 0 0;
+  padding: 12px 12px calc(16px + env(safe-area-inset-bottom));
+  -webkit-overflow-scrolling: touch;
+}
+.sheet-head {
+  position: sticky; top: -12px; z-index: 1;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  background: var(--bg); padding: 6px 0 10px; margin: -6px 0 4px;
+  border-bottom: 1px solid var(--line);
+}
+.sheet-group {
+  margin: 14px 0 6px; font-size: 11.5px; text-transform: uppercase;
+  letter-spacing: .06em; color: var(--muted);
+}
+.sheet-item {
+  display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left;
+  padding: 11px 12px; margin-bottom: 6px; cursor: pointer;
+  border: 1px solid var(--line); border-radius: 10px;
+  background: var(--panel); color: var(--text); font: inherit;
+}
+.sheet-item.already { opacity: .45; cursor: default; }
+.si-name { font-size: 15px; font-weight: 600; }
+.si-meta { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.si-caution {
+  font-size: 12px; color: var(--warn); margin-top: 4px;
+  padding-left: 8px; border-left: 2px solid var(--warn);
+}
+
+/* Free text, for the half of a session that is not a number. */
+.notes {
+  width: 100%; min-height: 72px; padding: 10px 12px;
+  border: 1px solid var(--line); border-radius: 10px;
+  background: var(--panel); color: var(--text);
+  font: inherit; font-size: 15px; resize: vertical;
+}

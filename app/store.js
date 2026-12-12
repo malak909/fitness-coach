@@ -53,6 +53,9 @@ export const emptyDoc = () => ({
   checkins: [],
   tests: [],
   states: [],
+  // Swaps, additions and removals you made to a session. See core/engine.mjs
+  // sessionExercises(): the plan stays the plan, these are the changes to it.
+  custom: [],
   settings: {},
   seq: 1,
   savedAt: null,

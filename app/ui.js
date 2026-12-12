@@ -62,13 +62,13 @@ $('#tb-refresh').addEventListener('click', () => render(true));
 sess.configure({
   el, toast, api,
   refresh: () => render(),
-  finish: () => endSessionNow(),
+  finish: (opts) => endSessionNow(opts),
 });
 
-async function endSessionNow() {
+async function endSessionNow({ notes = null, status = null } = {}) {
   const date = state.day?.date ?? todayISO();
   try {
-    const res = await api('/api/session/end', { date });
+    const res = await api('/api/session/end', { date, notes, status });
     sess.leave();
     showEndSession(res);
   } catch (e) {

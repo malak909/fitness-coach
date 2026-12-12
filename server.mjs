@@ -14,9 +14,10 @@ import {
   BLOCK_WEEKS, MAIN_LIFTS, weekOf,
 } from './core/plan.mjs';
 import { restFor } from './core/progression.mjs';
+import { LIBRARY, LIBRARY_GROUPS } from './core/library.mjs';
 import { weeklyReview, scoreGoals, runGate, blockReview, attendance, liftsForWeek } from './core/analysis.mjs';
 import {
-  dayPlan, logSet, endSession, fromShorthand, todayISO, sessionKeyForDate,
+  dayPlan, logSet, endSession, fromShorthand, todayISO, sessionKeyForDate, lookupExercise,
 } from './core/engine.mjs';
 import { q, openSession, setting, putSetting } from './db.mjs';
 
@@ -55,6 +56,7 @@ function snapshot() {
     checkins: q.checkinsInBlock.all(block.id),
     tests: q.testsInBlock.all(block.id),
     states: q.statesInBlock.all(block.id),
+    custom: q.customInBlock.all(block.id),
   };
 }
 
@@ -124,13 +126,49 @@ const routes = {
 
   'POST /api/shorthand': (body) => {
     const date = body.date || todayISO();
-    const { parsed, input, error } = fromShorthand(body.line, date);
+    const { parsed, input, error } = fromShorthand(body.line, date, snapshot());
     if (error) return { ok: false, parsed, error };
     if (body.preview) return { ok: true, parsed };
     const snap = snapshot();
     const { reply, writes } = logSet(snap, input);
     reply.sessionLogId = persistSet(snap.block.id, writes);
     return { ...reply, parsed };
+  },
+
+  // Remove a mis-logged set. The progression rules read this log to pick your
+  // next weight, so a number you did not actually lift has to be removable.
+  'DELETE /api/set': (body) => {
+    const block = requireBlock();
+    const row = q.setById.get(body.id);
+    if (!row) throw Object.assign(new Error('no such set'), { status: 404 });
+    q.deleteSet.run(body.id);
+    // Re-number what is left so set 2 does not become set 3's ghost.
+    const left = q.setsFor.all(row.session_log_id).filter((s) => s.exercise_key === row.exercise_key);
+    for (const [i, s] of left.entries()) q.renumberSet.run(i + 1, s.id);
+    return { ok: true, removed: body.id, block: block.id };
+  },
+
+  'GET /api/library': () => ({ library: LIBRARY, groups: LIBRARY_GROUPS }),
+
+  // Change what is on today's card: swap a lift out, add one, drop one.
+  'POST /api/session/exercise': (body) => {
+    const block = requireBlock();
+    const date = body.date || todayISO();
+    const sessionKey = body.sessionKey || sessionKeyForDate(date);
+    const { action, exerciseKey, replaces } = body;
+
+    if (action === 'undo') {
+      q.dropCustomFor.run(block.id, sessionKey, exerciseKey);
+      return { ok: true, undone: exerciseKey };
+    }
+    if (!['add', 'swap', 'remove'].includes(action)) {
+      throw Object.assign(new Error(`unknown action "${action}"`), { status: 400 });
+    }
+    if (action !== 'remove' && !lookupExercise(exerciseKey)) {
+      throw Object.assign(new Error(`no exercise called "${exerciseKey}"`), { status: 400 });
+    }
+    q.addCustom.run(block.id, sessionKey, action, exerciseKey, replaces ?? null);
+    return { ok: true, action, exerciseKey, replaces: replaces ?? null };
   },
 
   'POST /api/session/end': (body) => {

@@ -38,6 +38,9 @@ jobs:
       - name: Check the phone build
         run: node selftest-phone.mjs
 
+      - name: Check starting weights, swaps and corrections
+        run: node selftest-session.mjs
+
       - name: Make sure no personal details are being published
         run: |
           if grep -rniE 'clay kaserne|wiesbaden|malak' dist/; then

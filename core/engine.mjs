@@ -10,6 +10,7 @@ import {
 import {
   prescribe, summarize, decide, loadingCall, loadBreakdown, restFor, increment, setPain, parseShorthand,
 } from './progression.mjs';
+import { LIBRARY } from './library.mjs';
 import { runGate } from './analysis.mjs';
 
 export const todayISO = () => {
@@ -24,6 +25,47 @@ export function sessionKeyForDate(dateISO) {
 const round = (w) => (w == null ? null : Math.round(w / 2.5) * 2.5);
 
 /** Everything the Today screen needs for one date. */
+/** Any exercise the app knows about: the block's own, or one from the library. */
+export function lookupExercise(key) {
+  return ALL_EXERCISES[key] ?? LIBRARY[key] ?? null;
+}
+
+/**
+ * The exercises actually being done in a session, which is the plan plus
+ * whatever you changed. Swaps, additions and removals live in `snap.custom`
+ * rather than being written back over the plan, so the program stays readable
+ * and a change is always reversible.
+ *
+ * `custom` rows are applied in the order they were made, so a swap of a swap
+ * does what you would expect.
+ */
+export function sessionExercises(snap, sessionKey) {
+  const base = SESSIONS[sessionKey]?.exercises ?? [];
+  const mods = (snap.custom ?? [])
+    .filter((c) => c.session_key === sessionKey)
+    .sort((a, b) => (a.id ?? 0) - (b.id ?? 0));
+
+  let list = base.map((e) => ({ ...e }));
+  for (const m of mods) {
+    if (m.kind === 'remove') {
+      list = list.filter((e) => e.key !== m.exercise_key);
+      continue;
+    }
+    const def = lookupExercise(m.exercise_key);
+    if (!def) continue;                       // library entry gone: leave the plan alone
+    if (list.some((e) => e.key === def.key)) continue;  // already there, nothing to do
+    if (m.kind === 'swap') {
+      const i = list.findIndex((e) => e.key === m.replaces);
+      // Keep the slot's set count: you swapped the movement, not the dose.
+      if (i >= 0) list[i] = { ...def, sets: list[i].sets, replacedKey: m.replaces, replacedName: list[i].name };
+      else list.push({ ...def, added: true });
+    } else if (m.kind === 'add') {
+      list.push({ ...def, added: true });
+    }
+  }
+  return list;
+}
+
 export function dayPlan(snap, dateISO = todayISO()) {
   const block = snap.block;
   const week = weekOf(block.start_date, dateISO) || 1;
@@ -33,9 +75,9 @@ export function dayPlan(snap, dateISO = todayISO()) {
   const loggedSets = log?.sets ?? [];
   const gate = runGate(snap, week);
 
-  const exercises = session.exercises.map((ex) => {
+  const exercises = sessionExercises(snap, sessionKey).map((ex) => {
     const st = snap.states.find((s) => s.exercise_key === ex.key);
-    const p = prescribe(ex, st, week);
+    const p = prescribe(ex, st, week, { bodyweight: block.start_weight });
     const done = loggedSets.filter((s) => s.exercise_key === ex.key);
     return {
       ...p,
@@ -96,7 +138,7 @@ export function logSet(snap, input) {
   const week = weekOf(snap.block.start_date, date) || 1;
   const sessionKey = input.sessionKey || sessionKeyForDate(date);
   const session = SESSIONS[sessionKey];
-  const ex = session.exercises.find((e) => e.key === input.exerciseKey);
+  const ex = sessionExercises(snap, sessionKey).find((e) => e.key === input.exerciseKey);
   if (!ex) {
     throw Object.assign(new Error(`${input.exerciseKey} is not in ${session.name}`), { status: 400 });
   }
@@ -139,7 +181,14 @@ export function logSet(snap, input) {
     const s = summarize(all, ex, week);
     const d = decide({ exercise: ex, current: s, prev: null, week });
     const changed = d.nextWeight != null && d.nextWeight !== s.weight;
-    call = `${ex.name} done — ${all.length} sets. Next time: ${d.rule}${changed ? ` to ${loadingCall(ex, d.nextWeight)}` : ''}.`;
+    // Read back the actual sets, then say what it means. "3 sets" tells you
+    // nothing; "10, 10, 8" is the thing you want to see, and the sentence after
+    // it is what you would get from a coach rather than a spreadsheet.
+    const reps = all.map((r) => r.reps).join(', ');
+    const at = row.weight != null ? ` at ${loadBreakdown(ex, row.weight).plain.replace(/^.*= /, '')}` : '';
+    call = `${ex.name} done — ${reps}${at}. Next time: ${d.rule}`
+      + `${changed ? ` to ${loadBreakdown(ex, d.nextWeight).plain}` : ', same weight'}.`;
+    cue = d.reason;
   } else {
     let next = row.weight;
     if (lastRpe != null && lastRpe <= 6 && row.reps >= ex.repHigh) {
@@ -177,9 +226,9 @@ export function logSet(snap, input) {
 }
 
 /** Shorthand entry: "squat 135x10 rpe 7 pain 1" -> the same shape logSet takes. */
-export function fromShorthand(line, dateISO = todayISO()) {
+export function fromShorthand(line, dateISO = todayISO(), snap = { custom: [] }) {
   const sessionKey = sessionKeyForDate(dateISO);
-  const candidates = SESSIONS[sessionKey].exercises.map((e) => e.key);
+  const candidates = sessionExercises(snap, sessionKey);
   const parsed = parseShorthand(line, candidates);
   if (parsed.error) return { parsed, error: parsed.error };
   return {
@@ -206,7 +255,9 @@ export function endSession(snap, { date = todayISO(), sessionKey, status, notes 
   const redFlags = [];
   const stateWrites = [];
 
-  for (const ex of session.exercises) {
+  // `key`, not `sessionKey`: the argument is optional and is resolved above.
+  const effective = sessionExercises(snap, key);
+  for (const ex of effective) {
     const mine = sets.filter((s) => s.exercise_key === ex.key);
     if (!mine.length) continue;
 
@@ -255,7 +306,7 @@ export function endSession(snap, { date = todayISO(), sessionKey, status, notes 
   }
 
   const finalStatus = status
-    || (dailyRows.length >= Math.max(2, Math.ceil(session.exercises.length / 2)) ? 'done' : 'partial');
+    || (dailyRows.length >= Math.max(2, Math.ceil(effective.length / 2)) ? 'done' : 'partial');
 
   const rpes = dailyRows.map((r) => r.rpe).filter((x) => x != null);
   const pains = dailyRows.flatMap((r) => [r.painBack, r.painHip, r.painShoulder]);

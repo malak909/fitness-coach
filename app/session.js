@@ -104,6 +104,7 @@ export function renderSession(day) {
   wrap.append(sessionHeader(day, ex));
   wrap.append(loadPanel(day, ex));
   wrap.append(entryPanel(day, ex));
+  wrap.append(changePanel(day, ex));
   wrap.append(navPanel(day, ex));
   // What the coach said and the rest clock ride together in one sticky footer.
   // Both belong to the set you just finished, and putting them in the flow put
@@ -145,7 +146,7 @@ function sessionHeader(day, ex) {
         el('strong', { text: `Exercise ${session.idx + 1} of ${total}` }),
         el('span', { class: 'muted', text: ` · ${doneSets}/${allSets} sets · ${pct}%` }),
       ]),
-      el('button', { class: 'btn ghost sm', text: 'Finish', onclick: () => ctx.finish() }),
+      el('button', { class: 'btn ghost sm', text: 'Finish', onclick: () => openFinish(day) }),
     ]),
     el('div', { class: 'sess-dots' }, day.exercises.map((e, i) => el('button', {
       class: 'dot' + (e.setsRemaining === 0 ? ' done' : '') + (i === session.idx ? ' here' : ''),
@@ -182,6 +183,8 @@ function loadPanelBody(day, ex, d, redraw) {
         text: ex.setsRemaining === 0 ? 'all sets done' : `set ${setNo} of ${ex.sets}`,
       }),
       ex.deloaded ? el('span', { class: 'pill', text: 'deload' }) : null,
+      ex.replacedName ? el('span', { class: 'pill warn', text: `swapped for ${ex.replacedName}` }) : null,
+      ex.added ? el('span', { class: 'pill warn', text: 'added' }) : null,
     ]),
   ]));
 
@@ -223,7 +226,11 @@ function loadPanelBody(day, ex, d, redraw) {
         : null,
       d.weight == null
         ? el('div', { class: 'small muted', text: 'Tap to set your working weight' })
-        : null,
+        // A starting suggestion is not a prescription, and saying so is the
+        // difference between "the app was wrong" and "the first guess was light".
+        : (ex.suggested && !ex.logged.length && Number(d.weight) === Number(ex.weight)
+            ? el('div', { class: 'small muted', text: 'starting point — change it if it is wrong' })
+            : null),
     ]),
     adjustable ? el('button', {
       class: 'step-btn', text: '+', 'aria-label': 'More weight',
@@ -259,16 +266,83 @@ function loadPanelBody(day, ex, d, redraw) {
 
   if (ex.notes) out.push(el('p', { class: 'small muted', text: ex.notes }));
 
-  // Sets already banked today, so the record is visible without leaving.
-  if (ex.logged.length) {
-    out.push(el('div', { class: 'done-sets' }, ex.logged.map((s) => el('span', {
-      class: 'done-set' + (s.pain >= 4 ? ' hurt' : ''),
-      text: `${fmt(s.weight)}×${s.reps}${s.rpe != null ? ` @${s.rpe}` : ''}`,
-      title: `Set ${s.setIndex} · pain ${s.pain}`,
-    }))));
-  }
+  out.push(setRows(ex, day));
 
   return out.filter(Boolean);
+}
+
+/**
+ * The sets as rows you fill in, which is the whole point.
+ *
+ * "3 x 10 at 185, but the third was only 8" has to be a thing you can see, not
+ * a counter that says "set 3 of 3". Every planned set gets a row: done rows
+ * show what you actually lifted and whether it hit the target, the next one is
+ * the live row, and the rest are still to come.
+ */
+function setRows(ex, day) {
+  const { el } = ctx;
+  const rows = el('div', { class: 'setrows' });
+  const planned = Math.max(ex.sets, ex.logged.length);
+
+  rows.append(el('div', { class: 'setrows-head' }, [
+    el('span', { text: 'Sets' }),
+    el('span', { class: 'muted', text: `target ${ex.repTarget} @ RPE ${day.targetRpe}` }),
+  ]));
+
+  for (let i = 1; i <= planned; i++) {
+    const done = ex.logged.find((s) => s.setIndex === i);
+    const isNext = !done && i === ex.logged.length + 1;
+
+    if (done) {
+      const v = verdict(done.reps, ex);
+      rows.append(el('div', { class: 'setrow done ' + v.cls }, [
+        el('span', { class: 'sr-i', text: String(i) }),
+        el('span', { class: 'sr-main' }, [
+          el('span', { class: 'sr-did', text: `${fmt(done.weight)} lb × ${done.reps}` }),
+          el('span', { class: 'sr-note', text: v.label }),
+        ]),
+        el('span', { class: 'sr-rpe', text: done.rpe != null ? `RPE ${done.rpe}` : '' }),
+        done.pain >= 4 ? el('span', { class: 'pill warn', text: `pain ${done.pain}` }) : null,
+        // Logging the wrong number and being stuck with it is how a log stops
+        // matching reality, and the rules read this log to pick your next weight.
+        el('button', {
+          class: 'sr-undo', title: `Delete set ${i}`, 'aria-label': `Delete set ${i}`, text: '×',
+          onclick: () => removeSet(day, ex, done),
+        }),
+      ]));
+    } else {
+      rows.append(el('div', { class: 'setrow' + (isNext ? ' next' : ' todo') }, [
+        el('span', { class: 'sr-i', text: String(i) }),
+        el('span', { class: 'sr-main' }, [
+          el('span', { class: 'sr-did', text: `${ex.repTarget} ${ex.unit === 'reps' ? 'reps' : ex.unit}` }),
+          el('span', { class: 'sr-note', text: isNext ? 'up next' : 'to do' }),
+        ]),
+      ]));
+    }
+  }
+  return rows;
+}
+
+/** How a logged set landed against the range the rules actually care about. */
+function verdict(reps, ex) {
+  if (reps == null) return { cls: '', label: '' };
+  if (ex.repHigh != null && reps >= ex.repHigh) return { cls: 'top', label: 'top of range' };
+  if (ex.repLow != null && reps < ex.repLow) {
+    const short = ex.repLow - reps;
+    return { cls: 'short', label: `${short} short of ${ex.repLow}` };
+  }
+  return { cls: 'ok', label: 'in range' };
+}
+
+async function removeSet(day, ex, set) {
+  try {
+    await ctx.api('/api/set', { id: set.id, date: day.date }, 'DELETE');
+    session.lastReply = null;
+    await ctx.refresh();
+    ctx.toast(`Set removed from ${ex.name}.`);
+  } catch (e) {
+    ctx.toast(e.message, 'stop');
+  }
 }
 
 // Three taps for a clean set.
@@ -440,6 +514,156 @@ function replyPanel(r) {
   ]);
 }
 
+// Change what is on the card: the rack is taken, the shoulder is complaining,
+// or you want to bench today. Any of those beats not logging at all.
+function changePanel(day, ex) {
+  const { el } = ctx;
+  return el('div', { class: 'change-row' }, [
+    el('button', {
+      class: 'btn ghost sm', text: 'Swap this lift',
+      onclick: () => openPicker(day, { action: 'swap', replaces: ex.key, title: `Swap out ${ex.name}` }),
+    }),
+    el('button', {
+      class: 'btn ghost sm', text: 'Add a lift',
+      onclick: () => openPicker(day, { action: 'add', title: 'Add a lift to today' }),
+    }),
+    ex.replacedName || ex.added
+      ? el('button', {
+          class: 'btn ghost sm', text: 'Undo',
+          title: ex.replacedName ? `Put ${ex.replacedName} back` : 'Remove this lift',
+          onclick: () => applyChange(day, { action: 'undo', exerciseKey: ex.key }),
+        })
+      : null,
+  ].filter(Boolean));
+}
+
+async function openPicker(day, { action, replaces, title }) {
+  const { el } = ctx;
+  let cat;
+  try {
+    cat = await ctx.api('/api/library');
+  } catch (e) {
+    return ctx.toast(e.message, 'stop');
+  }
+
+  const sheet = el('div', { class: 'sheet-wrap', onclick: (e) => { if (e.target === sheet) sheet.remove(); } });
+  const body = el('div', { class: 'sheet' });
+
+  body.append(el('div', { class: 'sheet-head' }, [
+    el('strong', { text: title }),
+    el('button', { class: 'icon-btn', text: '×', 'aria-label': 'Close', onclick: () => sheet.remove() }),
+  ]));
+
+  for (const g of cat.groups) {
+    body.append(el('h3', { class: 'sheet-group', text: g.label }));
+    for (const key of g.keys) {
+      const def = cat.library[key];
+      if (!def) continue;
+      const already = day.exercises.some((e) => e.key === key);
+      body.append(el('button', {
+        class: 'sheet-item' + (already ? ' already' : ''),
+        disabled: already,
+        onclick: () => { sheet.remove(); applyChange(day, { action, exerciseKey: key, replaces }); },
+      }, [
+        el('span', { class: 'si-name', text: def.name }),
+        el('span', { class: 'si-meta', text: already ? 'already on today' : `${def.sets}×${def.repLow}–${def.repHigh}` }),
+        // The block left some of these out on purpose; say so at the moment of
+        // choosing rather than burying it in a doc.
+        def.cautions ? el('span', { class: 'si-caution', text: def.cautions }) : null,
+      ].filter(Boolean)));
+    }
+  }
+
+  sheet.append(body);
+  document.body.append(sheet);
+}
+
+/**
+ * The last thing before the rules run: how it actually went.
+ *
+ * The per-set numbers say what you lifted; they do not say the session felt
+ * terrible, or that the swap worked better than the plan. That is the bit you
+ * would tell a trainer on the way out, and it is the bit worth having in six
+ * weeks when you are deciding what the next block looks like.
+ */
+function openFinish(day) {
+  const { el } = ctx;
+  const done = day.exercises.reduce((a, e) => a + e.logged.length, 0);
+  const planned = day.exercises.reduce((a, e) => a + e.sets, 0);
+  const picked = { feel: null, notes: '' };
+
+  const sheet = el('div', { class: 'sheet-wrap', onclick: (e) => { if (e.target === sheet) sheet.remove(); } });
+  const body = el('div', { class: 'sheet' });
+
+  body.append(el('div', { class: 'sheet-head' }, [
+    el('strong', { text: 'Finish the session' }),
+    el('button', { class: 'icon-btn', text: '×', 'aria-label': 'Close', onclick: () => sheet.remove() }),
+  ]));
+
+  body.append(el('p', { class: 'small muted', text: `${done} of ${planned} sets logged.` }));
+
+  // What the rules are about to do, before they do it — no surprises.
+  const short = day.exercises.filter((e) => e.logged.length && e.logged.length < e.sets);
+  if (short.length) {
+    body.append(el('div', { class: 'callout warn' }, [
+      el('div', { class: 'small', text: `Unfinished: ${short.map((e) => `${e.name} (${e.logged.length}/${e.sets})`).join(', ')}.` }),
+      el('div', { class: 'small muted', text: 'That is fine — the rules only judge the sets you actually did.' }),
+    ]));
+  }
+
+  body.append(el('h3', { class: 'sheet-group', text: 'How did that go?' }));
+  const feelRow = el('div', { class: 'chips' });
+  for (const [val, label] of [['easy', 'Easy'], ['solid', 'Solid'], ['hard', 'Hard'], ['rough', 'Rough']]) {
+    feelRow.append(el('button', {
+      class: 'chip wide', text: label,
+      onclick: (e) => {
+        picked.feel = val;
+        for (const c of feelRow.children) c.classList.remove('sel');
+        e.currentTarget.classList.add('sel');
+      },
+    }));
+  }
+  body.append(feelRow);
+
+  body.append(el('h3', { class: 'sheet-group', text: 'What worked, what did not' }));
+  const notes = el('textarea', {
+    class: 'notes', rows: '3',
+    placeholder: 'e.g. box squat felt strong, shoulder grumbled on the last press set',
+  });
+  notes.addEventListener('input', () => { picked.notes = notes.value; });
+  body.append(notes);
+
+  body.append(el('button', {
+    class: 'btn primary huge', text: 'Finish and show my adjustments',
+    onclick: (e) => {
+      e.currentTarget.disabled = true;
+      sheet.remove();
+      const note = [picked.feel ? `Felt ${picked.feel}.` : '', picked.notes.trim()]
+        .filter(Boolean).join(' ');
+      ctx.finish({ notes: note || null });
+    },
+  }));
+  body.append(el('button', {
+    class: 'btn wide', text: 'Not yet — back to the workout',
+    onclick: () => sheet.remove(),
+  }));
+
+  sheet.append(body);
+  document.body.append(sheet);
+}
+
+async function applyChange(day, change) {
+  try {
+    await ctx.api('/api/session/exercise', { date: day.date, ...change });
+    session.lastReply = null;
+    session.toTop = true;
+    await ctx.refresh();
+    ctx.toast(change.action === 'undo' ? 'Put back.' : 'Session updated.', 'ok');
+  } catch (e) {
+    ctx.toast(e.message, 'stop');
+  }
+}
+
 function navPanel(day, ex) {
   const { el } = ctx;
   const last = session.idx >= day.exercises.length - 1;
@@ -451,7 +675,7 @@ function navPanel(day, ex) {
       onclick: () => { session.idx -= 1; session.lastReply = null; session.toTop = true; ctx.refresh(); },
     }),
     last
-      ? el('button', { class: 'btn', text: 'Finish workout', onclick: () => ctx.finish() })
+      ? el('button', { class: 'btn primary', text: 'Finish workout', onclick: () => openFinish(day) })
       : el('button', {
           class: 'btn next-btn' + (ex.setsRemaining === 0 ? ' primary' : ''),
           onclick: () => { session.idx += 1; session.lastReply = null; session.toTop = true; ctx.refresh(); },

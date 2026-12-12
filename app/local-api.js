@@ -10,8 +10,11 @@ import {
   BLOCK_WEEKS, MAIN_LIFTS, weekOf,
 } from './core/plan.mjs';
 import { restFor } from './core/progression.mjs';
+import { LIBRARY, LIBRARY_GROUPS } from './core/library.mjs';
 import { weeklyReview, scoreGoals, runGate, blockReview, attendance, liftsForWeek } from './core/analysis.mjs';
-import { dayPlan, logSet, endSession, fromShorthand, todayISO, sessionKeyForDate } from './core/engine.mjs';
+import {
+  dayPlan, logSet, endSession, fromShorthand, todayISO, sessionKeyForDate, lookupExercise,
+} from './core/engine.mjs';
 import * as store from './store.js';
 
 export const isLocal = true;
@@ -34,7 +37,9 @@ async function requireBlock() {
 }
 
 /** core/ wants a snapshot; the stored document already is one. */
-const snapOf = (d) => d;
+// Older saved documents predate session customisation; default it rather than
+// letting sessionExercises() see undefined.
+const snapOf = (d) => (d.custom ? d : { ...d, custom: [] });
 
 function findOrMakeSession(d, date, week, sessionKey) {
   let s = d.sessions.find((x) => x.date === date && x.session_key === sessionKey);
@@ -99,7 +104,7 @@ const routes = {
         active: 1,
         created_at: new Date().toISOString(),
       };
-      d.sessions = []; d.cardio = []; d.checkins = []; d.tests = []; d.states = [];
+      d.sessions = []; d.cardio = []; d.checkins = []; d.tests = []; d.states = []; d.custom = [];
       return { ok: true, block: d.block };
     }),
 
@@ -134,12 +139,56 @@ const routes = {
     }),
 
   'POST /api/shorthand': async (body) => {
+    const d = await requireBlock();
     const date = body.date || todayISO();
-    const { parsed, input, error } = fromShorthand(body.line, date);
+    const { parsed, input, error } = fromShorthand(body.line, date, snapOf(d));
     if (error) return { ok: false, parsed, error };
     if (body.preview) return { ok: true, parsed };
     const res = await routes['POST /api/set'](input);
     return { ...res, parsed };
+  },
+
+  // Remove a mis-logged set. The progression rules read this log to pick your
+  // next weight, so a number you did not actually lift has to be removable.
+  'DELETE /api/set': async (body) => {
+    const d = await requireBlock();
+    const session = d.sessions.find((s) => (s.sets ?? []).some((r) => r.id === body.id));
+    if (!session) fail('no such set', 404);
+    const row = session.sets.find((r) => r.id === body.id);
+    session.sets = session.sets.filter((r) => r.id !== body.id);
+    // Re-number what is left so set 2 does not become set 3's ghost.
+    session.sets
+      .filter((r) => r.exercise_key === row.exercise_key)
+      .forEach((r, i) => { r.set_index = i + 1; });
+    await store.save();
+    return { ok: true, removed: body.id };
+  },
+
+  'GET /api/library': async () => ({ library: LIBRARY, groups: LIBRARY_GROUPS }),
+
+  // Change what is on today's card: swap a lift out, add one, drop one.
+  'POST /api/session/exercise': async (body) => {
+    const d = await requireBlock();
+    const date = body.date || todayISO();
+    const sessionKey = body.sessionKey || sessionKeyForDate(date);
+    const { action, exerciseKey, replaces } = body;
+    d.custom ||= [];
+
+    if (action === 'undo') {
+      d.custom = d.custom.filter((c) => !(c.session_key === sessionKey && c.exercise_key === exerciseKey));
+      await store.save();
+      return { ok: true, undone: exerciseKey };
+    }
+    if (!['add', 'swap', 'remove'].includes(action)) fail(`unknown action "${action}"`, 400);
+    if (action !== 'remove' && !lookupExercise(exerciseKey)) fail(`no exercise called "${exerciseKey}"`, 400);
+
+    d.custom.push({
+      id: d.seq++, session_key: sessionKey, kind: action,
+      exercise_key: exerciseKey, replaces: replaces ?? null,
+      created_at: new Date().toISOString(),
+    });
+    await store.save();
+    return { ok: true, action, exerciseKey, replaces: replaces ?? null };
   },
 
   'POST /api/session/end': async (body) => {

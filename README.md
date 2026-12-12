@@ -127,12 +127,28 @@ time:
   bands and assisted work each get their own icon and phrasing (`Set the pin to 70`).
   Tap the number to type a weight, or use the ± buttons, which step by the right
   increment for that lift and start from the empty bar.
+- **Every set as a row you fill in.** "3 × 10 at 185, but the third was only 8" has
+  to be something you can see. Each planned set gets a row: done rows show what you
+  actually lifted and whether it hit the top of the range, fell inside it, or came
+  up short — which is exactly what the progression rules judge. Logged the wrong
+  number? Delete the row; the rest renumber.
+- **A weight on day one.** Week 1 used to say "pick a weight at RPE 7", which hands
+  the hardest judgement call straight back to you. It now opens with a number
+  (`core/starting.mjs`), scaled to your bodyweight on the lifts where that makes
+  sense, and labelled *starting point — change it if it is wrong*.
 - **Three taps for a clean set.** Reps on a big stepper, pre-filled and always
   labelled with where the number came from — the target, or the set you just did, or
   yours once you touch it. RPE as five buttons, not a number field. Pain as one
   button: *None* or *Some*, and the 0–10 scales for back, hip and shoulder only
   appear if you say *Some*. The old screen asked for all of that up front — 33 pain
   buttons per set — which is the documented way logging dies.
+- **Swap a lift, or add one.** The rack is taken, the shoulder is complaining, or you
+  want to bench today. Any of those beats not logging. A swap keeps the slot and its
+  set count; an addition is tracked and progressed like anything else. Lifts the
+  block deliberately avoided say so at the moment you pick them.
+- **A review before the rules run.** Finishing asks how it went and what worked,
+  shows anything left unfinished, and only then applies the progression rules and
+  shows what changes next time.
 - **What the coach said, where you can see it.** The reply and the rest countdown sit
   together in a sticky footer, because the useful half of logging a set is the answer
   that comes back.
@@ -190,6 +206,8 @@ calendar your running is.
 | Path | What's in it |
 | --- | --- |
 | `core/plan.mjs` | the whole block — sessions, rep ranges, run progression, tests, goals. **Edit here to change the program.** |
+| `core/library.mjs` | the rest of the gym — lifts you can swap in or add, each with its caution |
+| `core/starting.mjs` | what to put on the bar on day one, so week 1 has a number to calibrate from |
 | `core/progression.mjs` | rules engine, plate math, loading calls, shorthand parser. `loadBreakdown()` is the single source for every way a weight is shown — drawn, spoken or logged |
 | `core/analysis.mjs` | weekly review, goal scoring, run gate — pure, over a snapshot |
 | `core/engine.mjs` | today's prescription, the live set call, end-of-session |
@@ -204,6 +222,7 @@ calendar your running is.
 | `selftest.mjs` | `node selftest.mjs` — rules and plate math |
 | `selftest-phone.mjs` | `node selftest-phone.mjs` — the built phone app, end to end |
 | `selftest-plates.mjs` | `node selftest-plates.mjs` — 87 assertions on plate math and the drawing |
+| `selftest-session.mjs` | `node selftest-session.mjs` — starting weights, swaps, added lifts, corrections |
 | `data/coach.db` | PC data. Git-ignored. |
 
 ## Still open (from the doc's own list)

@@ -1,6 +1,7 @@
 // Progression rules and loading calls, exactly as the coach prompt specifies them.
 // Every decision names the rule that triggered it.
 
+import { startingWeight } from './starting.mjs';
 import { ALL_EXERCISES, setsForWeek, BLOCK_WEEKS } from './plan.mjs';
 
 export const PLATES = [45, 35, 25, 10, 5, 2.5];
@@ -293,9 +294,13 @@ export function restSecondsFor(exercise) {
 }
 
 /** The full prescription for one exercise on a given week. */
-export function prescribe(exercise, state, week) {
+export function prescribe(exercise, state, week, { bodyweight } = {}) {
   const sets = setsForWeek(exercise, week);
-  const weight = state?.working_weight ?? null;
+  // Once you have lifted it, history decides. Before that, suggest a starting
+  // point rather than handing the judgement call back — see core/starting.mjs.
+  const logged = state?.working_weight ?? null;
+  const weight = logged ?? startingWeight(exercise, { bodyweight });
+  const suggested = logged == null && weight != null;
   const repTarget =
     exercise.repLow === exercise.repHigh
       ? `${exercise.repLow}`
@@ -312,6 +317,9 @@ export function prescribe(exercise, state, week) {
     main: !!exercise.main,
     notes: exercise.notes ?? null,
     weight,
+    // true when nobody has lifted this yet and the number is our opening offer,
+    // so the UI can say so instead of presenting a guess as a prescription.
+    suggested,
     load: exercise.load,
     // JSON-serializable, so the PC app gets the same drawable breakdown over HTTP
     // as the phone app gets in-process. The UI never recomputes plate math.
@@ -322,6 +330,12 @@ export function prescribe(exercise, state, week) {
     step: increment(exercise),
     lastDecision: state?.last_decision ?? null,
     swappedTo: state?.swapped_to ?? null,
+    // Where this lift came from, set by sessionExercises() when you changed the
+    // card. Carried through here because prescribe() builds a fresh object and
+    // the UI needs to say "swapped for X" and offer to undo it.
+    added: !!exercise.added,
+    replacedKey: exercise.replacedKey ?? null,
+    replacedName: exercise.replacedName ?? null,
     deloaded: week === BLOCK_WEEKS && sets < exercise.sets,
   };
 }
@@ -356,7 +370,9 @@ export function parseShorthand(line, candidates) {
 
 function matchExercise(label, candidates) {
   if (!label) return null;
-  const list = candidates.map((k) => ALL_EXERCISES[k]).filter(Boolean);
+  // Candidates may be keys or whole exercise objects: a session can now contain
+  // library lifts, which ALL_EXERCISES does not know about.
+  const list = candidates.map((c) => (typeof c === 'string' ? ALL_EXERCISES[c] : c)).filter(Boolean);
   const words = label.split(/\s+/).filter(Boolean);
 
   const scored = list

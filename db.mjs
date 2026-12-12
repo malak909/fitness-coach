@@ -117,6 +117,19 @@ CREATE TABLE IF NOT EXISTS exercise_state (
   PRIMARY KEY (block_id, exercise_key)
 );
 
+-- Changes you made to a session: a lift swapped out, one added, one dropped.
+-- Kept as a list of changes rather than a rewritten plan, so the block in
+-- core/plan.mjs stays the program and every change can be undone.
+CREATE TABLE IF NOT EXISTS session_custom (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  block_id     INTEGER NOT NULL REFERENCES block(id) ON DELETE CASCADE,
+  session_key  TEXT    NOT NULL,
+  kind         TEXT    NOT NULL,              -- add | swap | remove
+  exercise_key TEXT    NOT NULL,
+  replaces     TEXT,                          -- the plan lift a swap stands in for
+  created_at   TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS run_state (
   block_id     INTEGER NOT NULL REFERENCES block(id) ON DELETE CASCADE,
   run_week     INTEGER NOT NULL DEFAULT 1,
@@ -170,6 +183,8 @@ export const q = {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ),
   deleteSet: db.prepare(`DELETE FROM set_log WHERE id = ?`),
+  setById: db.prepare(`SELECT * FROM set_log WHERE id = ?`),
+  renumberSet: db.prepare(`UPDATE set_log SET set_index = ? WHERE id = ?`),
 
   insertCardio: db.prepare(
     `INSERT INTO cardio_log
@@ -206,6 +221,17 @@ export const q = {
        value = excluded.value, raw = excluded.raw, notes = excluded.notes`,
   ),
   testsInBlock: db.prepare(`SELECT * FROM test_result WHERE block_id = ? ORDER BY week, test_key`),
+
+  customInBlock: db.prepare(`SELECT * FROM session_custom WHERE block_id = ? ORDER BY id`),
+  addCustom: db.prepare(
+    `INSERT INTO session_custom (block_id, session_key, kind, exercise_key, replaces)
+     VALUES (?, ?, ?, ?, ?)`,
+  ),
+  dropCustom: db.prepare(`DELETE FROM session_custom WHERE block_id = ? AND id = ?`),
+  // Undoing a swap means removing the row that made it, not adding another.
+  dropCustomFor: db.prepare(
+    `DELETE FROM session_custom WHERE block_id = ? AND session_key = ? AND exercise_key = ?`,
+  ),
 
   stateFor: db.prepare(`SELECT * FROM exercise_state WHERE block_id = ? AND exercise_key = ?`),
   statesInBlock: db.prepare(`SELECT * FROM exercise_state WHERE block_id = ?`),
