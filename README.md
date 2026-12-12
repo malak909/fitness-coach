@@ -112,6 +112,28 @@ have no system Node, so they find the copy bundled with your Logitech software:
 That works (v22.23.4, verified) but a Logitech update could remove it. Installing Node
 22+ from <https://nodejs.org> makes both scripts prefer it; nothing else changes.
 
+## The program it runs
+
+**Full, Fast, Extended** (Jim Stoppani) is the active program: five full-body
+workouts on a 1 → 5 cycle, ten muscle groups per workout, one extended-set
+pairing per muscle — exercise A to failure at 12–15 reps, then the easier B
+move with the **same weight**, no rest, to failure. Two extended sets per
+muscle, 60 seconds max between them.
+
+Open the app and today's workout **is** the screen: ten cards in lifting
+order, the recommended weight spelled out as the thing you physically do,
+weight × reps × drop-move reps logged inline, one tap per set. "Felt off"
+on any set records pain, and the pain rails from the original plan still
+govern everything: 4–5 lighten or swap, 6+ stop that movement — they matter
+more, not less, in a program that deadlifts to failure five days a week.
+
+The article does not say what to do on days six and seven or how many weeks
+to run it, so the app serves the next workout in the cycle whenever you show
+up and invents nothing.
+
+The original 8-week block is still here: Plan tab → Program → "8-week
+block". Each program keeps its own logs, so switching loses nothing.
+
 ## What it does
 
 **Today** — the session for today's weekday: what it is, how long, the ordered list of

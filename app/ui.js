@@ -6,6 +6,7 @@ import { api, isLocal } from './api.js';
 import * as sess from './session.js';
 import { lineChart } from './chart.js';
 import { loadBreakdown } from './core/progression.mjs';
+import { mountFfe, viewFfeToday, viewFfePlan, viewFfeProgress } from './ffe-view.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const el = (t, props = {}, kids = []) => {
@@ -95,6 +96,37 @@ async function endSessionNow({ notes = null, status = null, feel = null, pain = 
 
 async function render(force) {
   const view = $('#view');
+
+  // Which program the app runs decides the whole layout. Loaded once; the
+  // switch on the Plan tab re-renders through here.
+  if (state.program == null) {
+    try {
+      const s = await api('/api/settings');
+      state.program = s.program ?? 'ffe';
+      state.equip = state.equip ?? s.equipment;
+    } catch { state.program = 'ffe'; }
+    applyProgramTabs();
+  }
+
+  if (state.program === 'ffe') {
+    // Re-rendering the same tab (logging a set) keeps the scroll position:
+    // you are standing at a rack, and the page jumping after every set is
+    // how you lose your place. Changing tabs starts at the top.
+    const sameTab = state._ffeTab === state.tab;
+    const y = sameTab ? window.scrollY : 0;
+    state._ffeTab = state.tab;
+    try {
+      const fn = { today: viewFfeToday, plan: viewFfePlanTab, progress: viewFfeProgress }[state.tab] ?? viewFfeToday;
+      const node = await fn();
+      view.innerHTML = '';
+      view.append(node);
+      window.scrollTo(0, y);
+    } catch (e) {
+      view.innerHTML = ''; view.append(errCard(e));
+    }
+    return;
+  }
+
   if (force || !state.plan) {
     view.innerHTML = '<div class="loading">Loading…</div>';
     try { state.plan = await api('/api/plan'); } catch (e) { view.innerHTML = ''; view.append(errCard(e)); return; }
@@ -1180,7 +1212,7 @@ function chipRow(label, options, selected, onPick, hint) {
   ]);
 }
 
-function equipmentCard(p) {
+function equipmentCard(machines = []) {
   const e = state.equip;
   const redraw = () => { state.equipDirty = true; render(); };
 
@@ -1237,10 +1269,8 @@ function equipmentCard(p) {
   'If the stack jumps 10, "add 5" is not a smaller step — it is no step at all, '
     + 'so the app will add a whole plate instead.'));
 
-  // --- per-machine: pin or plate-loaded
-  const machines = [...new Map(
-    p.sessions.flatMap((s) => s.exercises).filter((x) => x.load === 'machine').map((x) => [x.key, x]),
-  ).values()];
+  // --- per-machine: pin or plate-loaded. The caller says which machines the
+  // current program actually uses; an empty list hides the section.
   if (machines.length) {
     const rows = el('div');
     for (const m of machines) {
@@ -1312,6 +1342,54 @@ function equipmentPreview(e) {
   return lines;
 }
 
+// The tab bar follows the program. Full, Fast, Extended needs exactly three
+// ideas: do today's workout, read the program, see where the weights stand.
+function applyProgramTabs() {
+  const tabs = $('#tabs');
+  const defs = state.program === 'ffe'
+    ? [['today', 'Today'], ['plan', 'Plan'], ['progress', 'Progress']]
+    : [['today', 'Today'], ['log', 'Log'], ['review', 'Review'], ['goals', 'Goals'], ['plan', 'Plan']];
+  if (!defs.some((d) => d[0] === state.tab)) state.tab = 'today';
+  tabs.innerHTML = '';
+  for (const [k, label] of defs) {
+    tabs.append(el('button', { 'data-tab': k, class: k === state.tab ? 'active' : '' }, [el('span', { text: label })]));
+  }
+}
+
+// Switch between the two programs the app knows. Logs are keyed differently
+// per program, so flipping back and forth loses nothing.
+function programCard() {
+  const pick = (value, label) => el('button', {
+    class: 'chip sm' + (state.program === value ? ' sel' : ''), text: label,
+    onclick: async () => {
+      if (state.program === value) return;
+      try {
+        await api('/api/settings', { program: value }, 'POST');
+        state.program = value; state.tab = 'today'; state._ffeTab = null; state.day = null;
+        applyProgramTabs();
+        toast(label + ' is now the program.', 'ok');
+        render(true);
+      } catch (e) { toast(e.message, 'stop'); }
+    },
+  });
+  return el('div', { class: 'card' }, [
+    el('h2', { text: 'Program' }),
+    el('p', { class: 'small muted', text: 'Each program keeps its own logs — switching loses nothing.' }),
+    el('div', { class: 'chips' }, [pick('ffe', 'Full, Fast, Extended'), pick('block', '8-week block')]),
+  ]);
+}
+
+async function viewFfePlanTab() {
+  if (!state.equip) {
+    try { state.equip = (await api('/api/settings')).equipment; } catch { /* card not offered */ }
+  }
+  const wrap = await viewFfePlan(state.equip ? equipmentCard([]) : null);
+  wrap.append(programCard());
+  wrap.append(programCard());
+  wrap.append(await dataCard());
+  return wrap;
+}
+
 async function viewPlan() {
   const p = state.plan;
   setTopbar('The plan', '8-week block');
@@ -1327,7 +1405,11 @@ async function viewPlan() {
 
   // First thing on the page, because a wrong bar weight makes every number
   // below it wrong too.
-  if (state.equip) wrap.append(equipmentCard(p));
+  if (state.equip) {
+    wrap.append(equipmentCard([...new Map(
+      p.sessions.flatMap((s) => s.exercises).filter((x) => x.load === 'machine').map((x) => [x.key, x]),
+    ).values()]));
+  }
 
   wrap.append(el('div', { class: 'card' }, [
     el('h2', { text: 'Block phases' }),
@@ -1559,4 +1641,5 @@ async function boot() {
   await render();
 }
 
+mountFfe({ el, api, toast, render, collapsible, setTopbar });
 boot();

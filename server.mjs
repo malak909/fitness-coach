@@ -16,6 +16,8 @@ import {
 import { restFor } from './core/progression.mjs';
 import { libraryFor } from './core/library.mjs';
 import { DEFAULT_EQUIPMENT, normalizeEquipment } from './core/equipment.mjs';
+import { FFE_WORKOUTS, FFE_RULES } from './core/ffe.mjs';
+import { ffeDay, ffeLogSet, ffeEndWorkout } from './core/ffe-engine.mjs';
 import {
   weeklyReview, scoreGoals, runGate, blockReview, attendance, liftsForWeek, exerciseProgress,
 } from './core/analysis.mjs';
@@ -307,7 +309,54 @@ const routes = {
     throw Object.assign(new Error('No coach prompt file found.'), { status: 404 });
   },
 
-  'GET /api/settings': () => ({ equipment: storedEquipment(), defaults: DEFAULT_EQUIPMENT }),
+  // ---- Full, Fast, Extended -------------------------------------------
+  // SQLite scopes everything to a block, so the PC keeps that requirement;
+  // the week column is satisfied from the block's own calendar.
+
+  'GET /api/ffe/plan': () => ({ rules: FFE_RULES, workouts: FFE_WORKOUTS }),
+
+  'GET /api/ffe/day': (_b, url) => ffeDay(snapshot(), url.searchParams.get('date') || todayISO()),
+
+  'POST /api/ffe/set': (body) => {
+    const block = requireBlock();
+    const { reply, writes } = ffeLogSet(snapshot(), body);
+    const w = writes.session;
+    const week = weekOf(block.start_date, w.date) || 1;
+    const log = openSession(block.id, w.date, week, w.session_key);
+    const r = writes.set;
+    q.insertSetB.run(
+      log.id, r.exercise_key, r.set_index, r.weight, r.reps, r.reps_b, r.rpe,
+      r.pain_back, r.pain_hip, r.pain_shoulder, r.form_clean, r.kind, r.notes,
+    );
+    const st = writes.state;
+    q.upsertState.run(
+      block.id, st.exercise_key, st.working_weight, st.week1_weight,
+      st.last_decision, st.last_reason, st.swapped_to,
+    );
+    reply.sessionLogId = log.id;
+    return reply;
+  },
+
+  'POST /api/ffe/end': (body) => {
+    const block = requireBlock();
+    const out = ffeEndWorkout(snapshot(), body);
+    const date = body.date || todayISO();
+    const log = q.sessionOn.get(block.id, date, `ffe_w${body.workout}`);
+    if (log) q.endSession.run('done', null, log.id);
+    for (const st of out.writes.states) {
+      q.upsertState.run(
+        block.id, st.exercise_key, st.working_weight, st.week1_weight,
+        st.last_decision, st.last_reason, st.swapped_to,
+      );
+    }
+    return out.reply;
+  },
+
+  'GET /api/settings': () => ({
+    equipment: storedEquipment(),
+    defaults: DEFAULT_EQUIPMENT,
+    program: setting('program', 'ffe'),
+  }),
 
   'POST /api/settings': (body) => {
     // Normalize before storing, so a malformed profile is rejected here rather

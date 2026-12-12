@@ -50,6 +50,9 @@ jobs:
       - name: Check the gym equipment profile reaches the loading calls
         run: node selftest-equipment.mjs
 
+      - name: Check the Full, Fast, Extended engine
+        run: node selftest-ffe.mjs
+
       - name: Make sure no personal details are being published
         run: |
           if grep -rniE 'clay kaserne|wiesbaden|malak' dist/; then

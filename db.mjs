@@ -157,6 +157,9 @@ CREATE TABLE IF NOT EXISTS settings (
 for (const [table, column, decl] of [
   ['session_custom', 'date', `TEXT NOT NULL DEFAULT ''`],
   ['set_log', 'kind', `TEXT NOT NULL DEFAULT 'working'`],
+  // Full, Fast, Extended logs two rep counts per set: the first exercise and
+  // the same-weight drop move. Block-mode rows simply leave it NULL.
+  ['set_log', 'reps_b', `INTEGER`],
 ]) {
   const has = db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === column);
   if (!has) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${decl}`);
@@ -199,6 +202,13 @@ export const q = {
        (session_log_id, exercise_key, set_index, weight, reps, rpe,
         pain_back, pain_hip, pain_shoulder, form_clean, kind, notes)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ),
+  // Same as insertSet plus the drop-move rep count (Full, Fast, Extended).
+  insertSetB: db.prepare(
+    `INSERT INTO set_log
+       (session_log_id, exercise_key, set_index, weight, reps, reps_b, rpe,
+        pain_back, pain_hip, pain_shoulder, form_clean, kind, notes)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ),
   deleteSet: db.prepare(`DELETE FROM set_log WHERE id = ?`),
   setById: db.prepare(`SELECT * FROM set_log WHERE id = ?`),

@@ -1,0 +1,440 @@
+// Views for the Full, Fast, Extended program: Today (the workout, logged
+// inline), the Plan reference, and Progress.
+//
+// Built to the layout Tony asked for after rejecting the busy version: open
+// the app, see today's workout top to bottom in the order you lift it, each
+// pairing showing the recommended weight as the thing you physically do, log
+// weight x reps in one tap, keep scrolling. No dashboard, no stats tiles.
+//
+// A set here is an EXTENDED set: reps on the first exercise, then reps on the
+// easier drop move at the same weight. Two numbers, one row.
+
+let C = null; // { el, api, toast, render, collapsible, setTopbar }
+export function mountFfe(ctx) { C = ctx; }
+
+// Per-pair input drafts and the last coach line, kept across re-renders so
+// logging one set does not wipe what you were about to type into the next.
+const draft = new Map();
+let lastSummary = null; // decisions card after "Finish workout"
+
+const fmt = (n) => (n == null ? '—' : Number.isInteger(n) ? String(n) : String(Math.round(n * 10) / 10));
+
+function d4(key, pair) {
+  if (!draft.has(key)) {
+    const last = pair.logged[pair.logged.length - 1];
+    draft.set(key, {
+      weight: pair.weight,
+      aReps: last?.aReps ?? 13,         // middle of the 12-15 window
+      bReps: last?.bReps ?? 6,
+      felt: null,                        // { areas:Set, level:number } when open
+      coach: null,
+      busy: false,
+    });
+  }
+  return draft.get(key);
+}
+
+// ---------------------------------------------------------------- controls
+
+function stepperRow(label, value, { step = 1, min = 0, onSet }) {
+  const { el } = C;
+  let editing = false;
+  const row = el('div', { class: 'row', style: 'gap:10px;flex-wrap:nowrap;align-items:center' });
+  const build = () => {
+    row.innerHTML = '';
+    row.append(
+      el('span', { class: 'small', style: 'flex:0 0 52px;font-weight:600', text: label }),
+      el('button', {
+        class: 'step-btn', text: '−', 'aria-label': `Less ${label}`,
+        onclick: () => onSet(Math.max(min, (value ?? 0) - step)),
+      }),
+      editing
+        ? el('input', {
+            class: 'num-input', type: 'number', inputmode: 'decimal', value: value ?? '',
+            style: 'width:76px;text-align:center;font-size:17px',
+            onblur: (e) => { const v = e.target.value; onSet(v === '' ? null : Math.max(min, Number(v))); },
+            onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); },
+          })
+        : el('strong', {
+            style: 'min-width:64px;text-align:center;font-size:18px;cursor:pointer',
+            text: value == null ? '· · ·' : fmt(value),
+            onclick: () => { editing = true; build(); row.querySelector('input')?.focus(); },
+          }),
+      el('button', {
+        class: 'step-btn', text: '+', 'aria-label': `More ${label}`,
+        onclick: () => onSet((value ?? 0) + step),
+      }),
+    );
+  };
+  build();
+  return row;
+}
+
+function feltPanel(key, redraw) {
+  const { el } = C;
+  const d = draft.get(key);
+  const f = d.felt;
+  const area = (name) => el('button', {
+    class: 'chip sm' + (f.areas.has(name) ? ' sel warn' : ''),
+    text: name,
+    onclick: () => { f.areas.has(name) ? f.areas.delete(name) : f.areas.add(name); redraw(); },
+  });
+  const level = (n, label) => el('button', {
+    class: 'chip sm' + (f.level === n ? ' sel warn' : ''),
+    text: label,
+    onclick: () => { f.level = n; redraw(); },
+  });
+  return el('div', { class: 'field', style: 'border:1px solid var(--warn);border-radius:10px;padding:9px 10px;margin-top:8px' }, [
+    el('div', { class: 'small', style: 'font-weight:600;margin-bottom:6px', text: 'Where, and how bad? Logged with this set.' }),
+    el('div', { class: 'chips', style: 'margin-bottom:6px' }, [area('Back'), area('Hip'), area('Shoulder')]),
+    el('div', { class: 'chips' }, [
+      level(3, '3 — ok'), level(4, '4'), level(5, '5'), level(7, '6+ stop'),
+    ]),
+  ]);
+}
+
+// ------------------------------------------------------------------- Today
+
+export async function viewFfeToday() {
+  const { el, api, toast, render, setTopbar } = C;
+  const day = await api('/api/ffe/day');
+  setTopbar(day.cycle, 'full body · 12–15 reps, then the drop move to failure');
+  const wrap = el('div');
+
+  if (lastSummary) {
+    wrap.append(summaryCard(lastSummary));
+  }
+
+  // One workout a day: once today's is finished, tomorrow's is a PREVIEW, not
+  // a form. Serving loggable cards right after "finish" is how a five-day
+  // program quietly becomes two-a-days.
+  if (day.sessionDone) {
+    if (!lastSummary) {
+      wrap.append(el('div', { class: 'card' }, [
+        el('h2', { text: 'Done for today' }),
+        el('p', { class: 'small muted', text: 'Today\'s workout is finished and the next-time weights are set.' }),
+      ]));
+    }
+    const preview = el('div');
+    for (const pair of day.pairs) {
+      preview.append(el('div', { style: 'padding:6px 0;border-bottom:1px solid var(--line)' }, [
+        el('div', { class: 'spread' }, [
+          el('strong', { style: 'font-size:13.5px', text: `${pair.order} · ${pair.muscle}` }),
+          el('span', { class: 'small muted', text: pair.weight != null ? `${fmt(pair.weight)} lb` : '' }),
+        ]),
+        el('div', { class: 'small muted', text: `${pair.aName}, then ${pair.bName}` }),
+      ]));
+    }
+    wrap.append(C.collapsible(`Up next: workout ${day.workout}`, preview));
+    wrap.append(await weighInCard());
+    return wrap;
+  }
+
+  for (const pair of day.pairs) {
+    wrap.append(pairCard(day, pair));
+  }
+
+  // Finish line. Only offered once something is logged — ending an empty
+  // workout is a misclick, not a decision.
+  if (day.progress.setsLogged > 0 && !day.sessionDone) {
+    wrap.append(el('div', { class: 'card' }, [
+      el('div', { class: 'spread' }, [
+        el('span', { class: 'small muted', text: `${day.progress.setsLogged} of ${day.progress.setsTotal} sets · ${day.progress.pairsDone} of ${day.progress.pairsTotal} muscles done` }),
+        el('button', {
+          class: 'btn primary', text: `Finish workout ${day.workout}`,
+          onclick: async (ev) => {
+            ev.target.disabled = true;
+            try {
+              const r = await api('/api/ffe/end', { workout: day.workout }, 'POST');
+              lastSummary = r;
+              draft.clear();
+              toast('Workout saved. Next-time weights are set.', 'ok');
+              render();
+            } catch (e) { toast(e.message, 'stop'); ev.target.disabled = false; }
+          },
+        }),
+      ]),
+    ]));
+  }
+
+  wrap.append(await weighInCard());
+  return wrap;
+}
+
+function pairCard(day, pair) {
+  const { el, api, toast, render } = C;
+  const d = d4(pair.key, pair);
+  const done = pair.setsRemaining === 0;
+  const card = el('div', { class: 'card' + (done ? ' tight' : '') });
+
+  const redraw = () => { const fresh = pairCard(day, pair); card.replaceWith(fresh); };
+
+  card.append(el('div', { class: 'spread' }, [
+    el('strong', { style: 'font-size:15px', text: `${pair.order} · ${pair.muscle}` }),
+    el('span', {
+      class: 'pill' + (done ? ' ok' : ''),
+      text: done ? `${pair.logged.length} sets ✓` : `set ${pair.logged.length + 1} of ${pair.setsTarget}`,
+    }),
+  ]));
+
+  card.append(el('div', { style: 'font-size:14.5px;font-weight:600;margin-top:4px', text: pair.aName }));
+  card.append(el('div', { class: 'small muted', text: `then ${pair.bName} — same weight, no rest, to failure` }));
+  if (pair.caution) card.append(el('div', { class: 'small warn-text', style: 'margin-top:3px', text: pair.caution }));
+
+  // What to put on the bar, in gym-floor words. This is the whole point.
+  const bd = d.weight === pair.weight
+    ? pair.breakdown
+    : null; // weight was adjusted in the UI; the sentence below still shows the number
+  card.append(el('div', {
+    style: 'margin:8px 0 2px;font-size:15px;font-weight:700;color:var(--accent)',
+    text: bd ? bd.plain : (d.weight != null ? `${fmt(d.weight)} lb` : 'Pick a weight that fails at 12–15 reps'),
+  }));
+
+  for (const s of pair.logged) {
+    card.append(el('div', { class: 'small', style: 'margin:2px 0' , text:
+      `✓ ${fmt(s.weight)} lb — ${fmt(s.aReps)} reps, then ${s.bReps != null ? fmt(s.bReps) + ' on the drop move' : 'drop move not logged'}${s.pain >= 4 ? ` · pain ${s.pain}/10` : ''}` }));
+  }
+
+  if (d.coach) card.append(el('p', { class: 'small', style: 'margin:6px 0 0;color:var(--accent)', text: d.coach }));
+
+  const canLogMore = pair.logged.length < pair.setsTarget + (pair.thirdOptional ? 1 : 0);
+  if (!canLogMore) return card;
+  if (done) {
+    // Two sets in: offer the optional third quietly instead of a full form.
+    card.append(el('button', {
+      class: 'btn sm', style: 'margin-top:8px', text: 'Optional third set',
+      onclick: () => { pair.setsRemaining = 1; redraw(); },
+    }));
+    return card;
+  }
+
+  // A bodyweight pair has no weight to pick; offering a stepper for it is
+  // exactly the kind of noise this screen exists to remove.
+  if (pair.load !== 'bw') {
+    card.append(stepperRow('Weight', d.weight, {
+      step: pair.step, min: 0,
+      onSet: (v) => { d.weight = v; redraw(); },
+    }));
+  }
+  card.append(stepperRow('Reps', d.aReps, { step: 1, min: 0, onSet: (v) => { d.aReps = v; redraw(); } }));
+  card.append(stepperRow('Drop', d.bReps, { step: 1, min: 0, onSet: (v) => { d.bReps = v; redraw(); } }));
+
+  if (d.felt) card.append(feltPanel(pair.key, redraw));
+
+  card.append(el('div', { class: 'row', style: 'margin-top:9px' }, [
+    el('button', {
+      class: 'btn primary', text: `Log set ${pair.logged.length + 1}`,
+      onclick: async (ev) => {
+        if (d.busy) return;
+        d.busy = true; ev.target.disabled = true;
+        const pains = {};
+        if (d.felt && d.felt.areas.size) {
+          const lvl = d.felt.level ?? 4;
+          for (const a of d.felt.areas) pains['pain' + a] = lvl;
+        }
+        try {
+          const r = await api('/api/ffe/set', {
+            workout: day.workout, pairKey: pair.key,
+            weight: d.weight, aReps: d.aReps, bReps: d.bReps,
+            painBack: pains.painBack ?? 0, painHip: pains.painHip ?? 0, painShoulder: pains.painShoulder ?? 0,
+          }, 'POST');
+          d.coach = r.reply;
+          d.felt = null;
+          if (r.stop) toast(r.reply, 'stop');
+          render();
+        } catch (e) { toast(e.message, 'stop'); }
+        d.busy = false;
+      },
+    }),
+    el('button', {
+      class: 'btn sm' + (d.felt ? ' warn' : ''),
+      text: d.felt ? 'never mind' : 'felt off',
+      onclick: () => { d.felt = d.felt ? null : { areas: new Set(), level: null }; redraw(); },
+    }),
+  ]));
+
+  return card;
+}
+
+function summaryCard(r) {
+  const { el } = C;
+  const card = el('div', { class: 'card' }, [
+    el('div', { class: 'spread' }, [
+      el('h2', { text: `Workout ${r.workout} — next time` }),
+      el('button', { class: 'btn sm', text: '✕', onclick: (e) => { lastSummary = null; e.target.closest('.card').remove(); } }),
+    ]),
+    ...r.summary.map((s) => el('p', { class: 'small muted', style: 'margin:2px 0', text: s })),
+  ]);
+  for (const dcn of r.decisions) {
+    card.append(el('div', { style: 'padding:7px 0;border-top:1px solid var(--line)' }, [
+      el('div', { class: 'spread' }, [
+        el('strong', { style: 'font-size:14px', text: dcn.muscle }),
+        el('span', { class: 'pill ' + (dcn.rule === 'GO UP' ? 'ok' : dcn.rule === 'STOP' ? 'stop' : dcn.rule === 'GO DOWN' ? 'warn' : ''), text: dcn.rule }),
+      ]),
+      el('div', { class: 'small muted', text: dcn.reason }),
+      dcn.call && dcn.rule !== 'HOLD' ? el('div', { class: 'small', text: dcn.call }) : null,
+    ]));
+  }
+  return card;
+}
+
+// A weigh-in line on the days one is due (none in the last seven days).
+async function weighInCard() {
+  const { el, api, toast, render } = C;
+  let rows = [];
+  try {
+    rows = (await api('/api/checkin')).rows ?? [];
+  } catch { /* no block yet — still offer the weigh-in; saving creates one */ }
+  const last = rows.filter((r) => r.bodyweight != null).at(-1);
+  const daysSince = last ? Math.floor((Date.now() - new Date(last.date)) / 86400000) : Infinity;
+  if (daysSince < 7) return C.el('div');
+
+  let weight = last?.bodyweight ?? null;
+  const card = el('div', { class: 'card tight' });
+  const build = () => {
+    card.innerHTML = '';
+    card.append(el('div', { class: 'spread' }, [
+      el('span', { style: 'font-size:14.5px;font-weight:600', text: last ? `Weigh-in due — last was ${fmt(last.bodyweight)} lb` : 'First weigh-in' }),
+      el('div', { class: 'row', style: 'flex-wrap:nowrap;gap:8px' }, [
+        el('input', {
+          class: 'num-input', type: 'number', inputmode: 'decimal', placeholder: 'lb',
+          style: 'width:74px;text-align:center', value: weight ?? '',
+          oninput: (e) => { weight = e.target.value === '' ? null : Number(e.target.value); },
+        }),
+        el('button', {
+          class: 'btn sm primary', text: 'Save',
+          onclick: async (ev) => {
+            if (weight == null) return;
+            ev.target.disabled = true;
+            try {
+              await saveCheckin({ bodyweight: weight });
+              toast('Weigh-in saved.', 'ok');
+              render();
+            } catch (e) { toast(e.message, 'stop'); ev.target.disabled = false; }
+          },
+        }),
+      ]),
+    ]));
+  };
+  build();
+  return card;
+
+  async function saveCheckin(body) {
+    try {
+      await api('/api/checkin', body, 'POST');
+    } catch (e) {
+      if (e.data?.code !== 'no_block') throw e;
+      // FFE has no "start a block" ceremony, but the storage layer scopes
+      // check-ins to one. Make it silently and move on.
+      await api('/api/block', { startDate: new Date().toISOString().slice(0, 10) }, 'POST');
+      await api('/api/checkin', body, 'POST');
+    }
+  }
+}
+
+// ---------------------------------------------------------------- Plan tab
+
+export async function viewFfePlan(equipmentCard) {
+  const { el, api, setTopbar, collapsible } = C;
+  const p = await api('/api/ffe/plan');
+  setTopbar('The program', 'Full, Fast, Extended — Jim Stoppani');
+  const wrap = el('div');
+
+  if (equipmentCard) wrap.append(equipmentCard);
+
+  wrap.append(el('div', { class: 'card' }, [
+    el('h2', { text: 'How it runs' }),
+    ...p.rules.how.map((h) => el('p', { class: 'small', style: 'margin:4px 0', text: '· ' + h })),
+    el('p', { class: 'small muted', style: 'margin-top:8px', text:
+      'Five full-body workouts, meant for consecutive days. The article does not say what to do on '
+      + 'days six and seven, so this app simply serves the next workout in the cycle whenever you show up.' }),
+    el('p', { class: 'small muted', text: p.rules.source }),
+  ]));
+
+  for (const w of p.workouts) {
+    const body = el('div');
+    for (const pr of w.pairs) {
+      body.append(el('div', { style: 'padding:7px 0;border-bottom:1px solid var(--line)' }, [
+        el('div', { class: 'spread' }, [
+          el('strong', { style: 'font-size:13.5px', text: pr.muscle }),
+          el('span', { class: 'small muted', text: '2 sets · 12–15 → failure' }),
+        ]),
+        el('div', { class: 'small', text: pr.a.name }),
+        el('div', { class: 'small muted', text: `then ${pr.b.name}` }),
+      ]));
+    }
+    body.append(el('p', { class: 'small muted', style: 'margin:6px 0 0', text:
+      'A: pick a weight that fails at 12–15. B: same weight, no rest, to failure. Rest 60 seconds max between sets.' }));
+    wrap.append(collapsible(`Workout ${w.n}`, body));
+  }
+
+  return wrap;
+}
+
+// ------------------------------------------------------------ Progress tab
+
+export async function viewFfeProgress() {
+  const { el, api, setTopbar, collapsible } = C;
+  const [day, plan] = await Promise.all([api('/api/ffe/day'), api('/api/ffe/plan')]);
+  setTopbar('Progress', 'where the weights stand');
+  const wrap = el('div');
+
+  // How much lifting has actually happened. One line, not a dashboard.
+  let doneCount = 0, weekCount = 0;
+  let checkins = [];
+  let states = new Map();
+  try {
+    const dump = await api('/api/export');
+    const sessions = (dump.sessions ?? []).filter((s) => String(s.session_key).startsWith('ffe_w') && s.status === 'done');
+    doneCount = sessions.length;
+    const weekAgo = new Date(Date.now() - 6 * 86400000).toISOString().slice(0, 10);
+    weekCount = sessions.filter((s) => s.date >= weekAgo).length;
+    checkins = dump.checkins ?? [];
+    states = new Map((dump.states ?? []).map((s) => [s.exercise_key, s]));
+  } catch { /* no data yet */ }
+
+  wrap.append(el('div', { class: 'card' }, [
+    el('h2', { text: doneCount ? `${doneCount} workout${doneCount === 1 ? '' : 's'} logged` : 'Nothing logged yet' }),
+    el('p', { class: 'small muted', text: doneCount
+      ? `${weekCount} in the last seven days · next up: workout ${day.workout}.`
+      : 'Progress shows up here after the first workout.' }),
+  ]));
+
+  // Current weights, per workout, with the standing decision — read from the
+  // progression state, so every workout shows, not just today's. The question
+  // this answers: "what am I putting on the bar next time?"
+  for (const w of plan.workouts) {
+    const body = el('div');
+    let any = false;
+    const today = day.workout === w.n;
+    for (const pr of w.pairs) {
+      const key = `ffe_w${w.n}_${pr.muscle.toLowerCase()}`;
+      const st = states.get(key);
+      const weight = st?.working_weight ?? null;
+      const dec = st?.last_decision ?? null;
+      if (weight == null && !dec) continue;
+      any = true;
+      body.append(el('div', { class: 'spread', style: 'padding:6px 0;border-bottom:1px solid var(--line)' }, [
+        el('span', { class: 'small', style: 'flex:1', text: pr.muscle }),
+        el('span', { class: 'small', style: 'font-weight:600', text: weight != null ? `${fmt(weight)} lb` : '—' }),
+        dec ? el('span', { class: 'pill ' + (dec === 'GO UP' ? 'ok' : dec === 'STOP' ? 'stop' : dec === 'GO DOWN' ? 'warn' : ''), text: dec }) : null,
+      ]));
+    }
+    if (any) wrap.append(collapsible(`Workout ${w.n} weights`, body, today));
+  }
+
+  // Bodyweight, plainly.
+  const weights = checkins.filter((c) => c.bodyweight != null);
+  if (weights.length) {
+    const first = weights[0], lastW = weights[weights.length - 1];
+    const delta = Math.round((lastW.bodyweight - first.bodyweight) * 10) / 10;
+    wrap.append(el('div', { class: 'card' }, [
+      el('h2', { text: 'Bodyweight' }),
+      el('p', { class: 'small', text:
+        `${fmt(lastW.bodyweight)} lb as of ${lastW.date}` +
+        (weights.length > 1 ? ` — ${delta === 0 ? 'flat' : (delta > 0 ? 'up ' : 'down ') + Math.abs(delta) + ' lb'} since ${first.date}.` : '.') }),
+    ]));
+  }
+
+  return wrap;
+}

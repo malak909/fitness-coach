@@ -12,6 +12,8 @@ import {
 import { restFor } from './core/progression.mjs';
 import { libraryFor } from './core/library.mjs';
 import { DEFAULT_EQUIPMENT, normalizeEquipment } from './core/equipment.mjs';
+import { FFE_WORKOUTS, FFE_RULES } from './core/ffe.mjs';
+import { ffeDay, ffeLogSet, ffeEndWorkout } from './core/ffe-engine.mjs';
 import {
   weeklyReview, scoreGoals, runGate, blockReview, attendance, liftsForWeek, exerciseProgress,
 } from './core/analysis.mjs';
@@ -337,12 +339,50 @@ const routes = {
     return { text: await res.text() };
   },
 
+  // ---- Full, Fast, Extended -------------------------------------------
+  // No block required: this program has no start date, no weeks, no goals
+  // grid. Open the app, get the next workout in the 1-5 cycle, lift, log.
+
+  'GET /api/ffe/plan': () => ({ rules: FFE_RULES, workouts: FFE_WORKOUTS }),
+
+  'GET /api/ffe/day': async (_b, params) =>
+    ffeDay(snapOf(await doc()), params?.get('date') || todayISO()),
+
+  'POST /api/ffe/set': async (body) => {
+    const d = await doc();
+    const { reply, writes } = ffeLogSet(snapOf(d), body);
+    const w = writes.session;
+    const session = findOrMakeSession(d, w.date, w.week ?? 1, w.session_key);
+    session.sets.push({ id: d.seq++, ...writes.set, created_at: new Date().toISOString() });
+    putState(d, writes.state);
+    await store.save();
+    reply.sessionLogId = session.id;
+    return reply;
+  },
+
+  'POST /api/ffe/end': async (body) => {
+    const d = await doc();
+    const out = ffeEndWorkout(snapOf(d), body);
+    const date = body.date || todayISO();
+    const s = d.sessions.find((x) => x.date === date && x.session_key === `ffe_w${body.workout}`);
+    if (s) s.status = out.writes.sessionStatus;
+    for (const st of out.writes.states) putState(d, st);
+    await store.save();
+    return out.reply;
+  },
+
   // The gym profile. Stored in the block document rather than separately so it
   // travels with an export and comes back on import: re-entering the plate tree
   // after restoring a backup is exactly the chore that stops people restoring.
   'GET /api/settings': async () => {
     const d = await doc();
-    return { equipment: normalizeEquipment(d.settings?.equipment ?? null), defaults: DEFAULT_EQUIPMENT };
+    return {
+      equipment: normalizeEquipment(d.settings?.equipment ?? null),
+      defaults: DEFAULT_EQUIPMENT,
+      // Which program the app runs. Full, Fast, Extended is the one in use;
+      // the 8-week block stays available behind this switch.
+      program: d.settings?.program ?? 'ffe',
+    };
   },
 
   'POST /api/settings': async (body) =>

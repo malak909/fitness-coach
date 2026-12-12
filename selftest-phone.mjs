@@ -212,3 +212,37 @@ const restored = await api('/api/settings');
 ok('equipment survives export and import', restored.equipment.bars.trap === 55, `trap ${restored.equipment.bars.trap}`);
 
 console.log(process.exitCode ? '\nFAILURES above (equipment).' : 'Equipment checks passed too.');
+
+// ------------------------------------------------- Full, Fast, Extended
+// Through the built dist/ app: the program serves, logs, decides, and the
+// mode flag defaults to FFE so the phone opens on the new layout.
+const st2 = await api('/api/settings');
+ok('the app opens in FFE mode by default', st2.program === 'ffe', `program ${st2.program}`);
+
+const fplan = await api('/api/ffe/plan');
+ok('five workouts ship on the phone', fplan.workouts.length === 5);
+
+let fday = await api('/api/ffe/day?date=2026-12-21');
+ok('a fresh cycle starts at workout 1', fday.workout === 1, fday.cycle);
+ok('ten pairings on the card', fday.pairs.length === 10);
+
+const chestKey = fday.pairs[0].key;
+let fr = await api('/api/ffe/set', { date: '2026-12-21', workout: 1, pairKey: chestKey, weight: 50, aReps: 14, bReps: 7 }, 'POST');
+ok('an extended set logs with a rest call', fr.reply.includes('Rest 60 seconds'), fr.reply);
+fr = await api('/api/ffe/set', { date: '2026-12-21', workout: 1, pairKey: chestKey, weight: 50, aReps: 16, bReps: 6 }, 'POST');
+ok('second set closes the muscle', fr.reply.includes('Chest done'), fr.reply);
+
+const fend = await api('/api/ffe/end', { date: '2026-12-21', workout: 1 }, 'POST');
+const chestDec = fend.decisions.find((d) => d.muscle === 'Chest');
+ok('the workout ends with a decision per muscle', !!chestDec, chestDec?.rule);
+
+fday = await api('/api/ffe/day?date=2026-12-22');
+ok('the cycle advances to workout 2', fday.workout === 2, fday.cycle);
+
+// The logs survive a backup round trip alongside everything else.
+const dump3 = await api('/api/export');
+await api('/api/import', { doc: dump3 });
+fday = await api('/api/ffe/day?date=2026-12-22');
+ok('FFE history survives export and import', fday.workout === 2);
+
+console.log(process.exitCode ? '\nFAILURES above (ffe).' : 'FFE checks passed too.');

@@ -1,0 +1,299 @@
+// Session engine for the Full, Fast, Extended program. Pure functions over the
+// same snapshot the rest of core/ uses; mutations come back as plain writes for
+// the caller to persist, exactly like engine.mjs does for the 8-week block.
+//
+// What carries over from the block, deliberately:
+//   - the PAIN RAILS. 4-5 means lighten or swap, 6+ means stop that movement.
+//     They were written for a back/hip/shoulder history, and this program
+//     deadlifts and squats to failure five days a week — the rails matter
+//     MORE here, not less.
+//   - the equipment profile. Every recommended weight is one the gym can load.
+//
+// What does not carry over: RPE targets, rep-range double progression, the run
+// gate. This program has one dial — the weight that fails exercise A at 12-15
+// reps — and one rule for B: same weight, no rest, to failure.
+
+import { FFE_WORKOUTS, FFE_RULES, pairKey, nextWorkoutN } from './ffe.mjs';
+import { loadBreakdown } from './progression.mjs';
+import { snapWeight, stepFor } from './equipment.mjs';
+import { equipOf, todayISO } from './engine.mjs';
+
+const SESSION_PREFIX = 'ffe_w';
+export const ffeSessionKey = (n) => `${SESSION_PREFIX}${n}`;
+
+const isFfeSession = (s) => typeof s.session_key === 'string' && s.session_key.startsWith(SESSION_PREFIX);
+
+/** Workouts finished so far, which is all the cycle position needs. */
+export function ffeCompletedCount(snap) {
+  return snap.sessions.filter((s) => isFfeSession(s) && s.status === 'done').length;
+}
+
+const worstPain = (s) => Math.max(s.pain_back ?? 0, s.pain_hip ?? 0, s.pain_shoulder ?? 0);
+
+/**
+ * Today's workout. If one is already in progress today, keep serving it —
+ * otherwise serve the next workout in the 1-5 cycle.
+ */
+export function ffeDay(snap, dateISO = todayISO()) {
+  const equipment = equipOf(snap);
+  const open = snap.sessions.find(
+    (s) => s.date === dateISO && isFfeSession(s) && s.status !== 'done',
+  );
+  const doneToday = snap.sessions.find(
+    (s) => s.date === dateISO && isFfeSession(s) && s.status === 'done',
+  );
+  const completed = ffeCompletedCount(snap);
+  const n = open
+    ? Number(open.session_key.slice(SESSION_PREFIX.length))
+    : nextWorkoutN(completed);
+  const workout = FFE_WORKOUTS.find((w) => w.n === n);
+  const sets = open?.sets ?? [];
+
+  const pairs = workout.pairs.map((p, i) => {
+    const key = pairKey(n, p.muscle);
+    const st = snap.states.find((x) => x.exercise_key === key);
+    const logged = sets
+      .filter((s) => s.exercise_key === key)
+      .map((s) => ({
+        id: s.id,
+        weight: s.weight,
+        aReps: s.reps,
+        bReps: s.reps_b ?? null,
+        pain: worstPain(s),
+      }));
+    // The weight you ended on last time is the opening offer this time. No
+    // history yet means no number: the program's own instruction — pick what
+    // fails at 12-15 — beats any guess of ours.
+    const weight = logged.length ? logged[logged.length - 1].weight : (st?.working_weight ?? null);
+    const ex = { key, load: p.load };
+    // No history yet: say the program's own instruction, not the block's
+    // RPE language — this program has no RPE anywhere in it.
+    const breakdown = weight == null && p.load !== 'bw'
+      ? {
+          kind: 'unset', weight: null, total: null, bar: null, perSide: [], exact: true,
+          plain: 'Pick a weight that fails at 12–15 reps',
+          text: 'pick a weight that fails at 12–15',
+        }
+      : loadBreakdown(ex, weight, { equipment });
+    return {
+      key,
+      order: i + 1,
+      muscle: p.muscle,
+      aName: p.a.name,
+      bName: p.b.name,
+      load: p.load,
+      caution: p.caution ?? null,
+      weight,
+      breakdown,
+      step: stepFor(ex, equipment),
+      lastDecision: st?.last_decision ?? null,
+      lastReason: st?.last_reason ?? null,
+      logged,
+      setsTarget: FFE_RULES.extendedSets,
+      setsRemaining: Math.max(0, FFE_RULES.extendedSets - logged.length),
+      thirdOptional: FFE_RULES.optionalThird,
+    };
+  });
+
+  const doneSets = pairs.reduce((a, p) => a + p.logged.length, 0);
+  return {
+    workout: n,
+    cycle: `Workout ${n} of 5`,
+    rules: FFE_RULES,
+    sessionDone: !!doneToday && !open,
+    pairs,
+    progress: {
+      pairsDone: pairs.filter((p) => p.setsRemaining === 0).length,
+      pairsTotal: pairs.length,
+      setsLogged: doneSets,
+      setsTotal: pairs.length * FFE_RULES.extendedSets,
+    },
+  };
+}
+
+/**
+ * Log one extended set: weight, reps on A, reps on B. Returns { reply, writes }
+ * for the caller to persist — reply is the one line worth reading between sets.
+ */
+export function ffeLogSet(snap, input) {
+  const date = input.date || todayISO();
+  const n = Number(input.workout);
+  const workout = FFE_WORKOUTS.find((w) => w.n === n);
+  if (!workout) throw Object.assign(new Error(`No workout ${input.workout}.`), { status: 400 });
+  const p = workout.pairs.find((x) => pairKey(n, x.muscle) === input.pairKey);
+  if (!p) throw Object.assign(new Error(`${input.pairKey} is not in workout ${n}.`), { status: 400 });
+
+  const num = (x) => (x === '' || x == null ? null : Number(x));
+  const weight = num(input.weight);
+  const aReps = num(input.aReps);
+  const bReps = num(input.bReps);
+  if (aReps == null) throw Object.assign(new Error('Reps on the first exercise are required.'), { status: 400 });
+
+  const log = snap.sessions.find((s) => s.date === date && s.session_key === ffeSessionKey(n));
+  const existing = (log?.sets ?? []).filter((s) => s.exercise_key === input.pairKey);
+  const equipment = equipOf(snap);
+
+  const row = {
+    exercise_key: input.pairKey,
+    set_index: existing.length + 1,
+    weight,
+    reps: aReps,
+    reps_b: bReps,
+    rpe: null,
+    pain_back: num(input.painBack) ?? 0,
+    pain_hip: num(input.painHip) ?? 0,
+    pain_shoulder: num(input.painShoulder) ?? 0,
+    form_clean: 1,
+    kind: 'working',
+    notes: input.notes ?? null,
+  };
+
+  const pain = worstPain(row);
+  const ex = { key: input.pairKey, load: p.load };
+  const setsSoFar = existing.length + 1;
+  let reply;
+  let stop = false;
+
+  if (pain >= 6) {
+    stop = true;
+    reply = `Pain ${pain}/10 — stop ${p.muscle.toLowerCase()} for today. Sharp, radiating, numbness or tingling: get it checked.`;
+  } else if (pain >= 4) {
+    reply = `Pain ${pain}/10 — lighten the ${p.muscle.toLowerCase()} pair or swap the movement. Do not push a ${pain} to failure.`;
+  } else if (setsSoFar >= FFE_RULES.extendedSets) {
+    // The muscle is done, so "next set: X" would point at a set that does not
+    // exist. A window miss on the last set becomes a next-time note instead.
+    const note = aReps > FFE_RULES.repHigh
+      ? ' That weight is light — it goes up next time.'
+      : aReps < FFE_RULES.repLow
+        ? ' That weight is heavy — it comes down next time.'
+        : '';
+    reply = `${p.muscle} done — ${setsSoFar} extended sets.${note} Third is optional; Jim stops at two. Next muscle: ${nextMuscle(workout, p)}.`;
+  } else if (aReps > FFE_RULES.repHigh && weight != null) {
+    const up = snapWeight(ex, weight + stepFor(ex, equipment), equipment);
+    reply = `${aReps} on the first move is past the 12–15 window — too light. Next set: ${loadBreakdown(ex, up, { equipment }).plain}.`;
+  } else if (aReps < FFE_RULES.repLow && weight != null) {
+    const down = snapWeight(ex, Math.round((weight * 0.9) / 2.5) * 2.5, equipment);
+    reply = `Failed at ${aReps} — that weight is heavy for the 12–15 window. Next set: ${loadBreakdown(ex, down, { equipment }).plain}.`;
+  } else {
+    const b = bReps != null ? ` + ${bReps}` : '';
+    reply = `Set ${setsSoFar} in: ${aReps}${b} reps. Rest 60 seconds max, then set ${setsSoFar + 1}.`;
+  }
+
+  return {
+    reply: { ok: true, reply, stop, pain, setNumber: setsSoFar },
+    writes: {
+      session: { date, week: null, session_key: ffeSessionKey(n) },
+      set: row,
+      // Weight sticks immediately: mid-workout adjustments are the norm here.
+      // The previous cycle's decision text is carried through untouched, so a
+      // storage layer that overwrites rather than merges cannot erase it.
+      state: (() => {
+        const st = snap.states.find((x) => x.exercise_key === input.pairKey);
+        return {
+          exercise_key: input.pairKey,
+          working_weight: weight,
+          week1_weight: null,
+          last_decision: st?.last_decision ?? null,
+          last_reason: st?.last_reason ?? null,
+          swapped_to: null,
+        };
+      })(),
+    },
+  };
+}
+
+function nextMuscle(workout, pair) {
+  const i = workout.pairs.indexOf(pair);
+  return workout.pairs[i + 1] ? workout.pairs[i + 1].muscle : 'none — that was the last one';
+}
+
+/**
+ * End the workout: one decision per muscle for the NEXT time this workout
+ * comes around in the cycle. The program's only dial: a weight that fails
+ * exercise A inside 12-15 reps.
+ */
+export function ffeEndWorkout(snap, { date = todayISO(), workout } = {}) {
+  const n = Number(workout);
+  const w = FFE_WORKOUTS.find((x) => x.n === n);
+  if (!w) throw Object.assign(new Error(`No workout ${workout}.`), { status: 400 });
+  const log = snap.sessions.find((s) => s.date === date && s.session_key === ffeSessionKey(n));
+  if (!log || !(log.sets ?? []).length) {
+    throw Object.assign(new Error('Nothing logged for this workout yet.'), { status: 404 });
+  }
+  const equipment = equipOf(snap);
+
+  const decisions = [];
+  const redFlags = [];
+  const stateWrites = [];
+
+  for (const p of w.pairs) {
+    const key = pairKey(n, p.muscle);
+    const sets = (log.sets ?? []).filter((s) => s.exercise_key === key);
+    if (!sets.length) continue;
+    const ex = { key, load: p.load };
+    const last = sets[sets.length - 1];
+    const weight = last.weight;
+    const maxPain = Math.max(...sets.map(worstPain));
+    const aFirst = sets[0].reps ?? 0;
+
+    let rule, reason, next = weight;
+    if (maxPain >= 6) {
+      rule = 'STOP';
+      reason = `Pain hit ${maxPain}/10. Stop this movement and get it checked — no coaching around it.`;
+      redFlags.push({ muscle: p.muscle, pain: maxPain });
+    } else if (maxPain >= 4) {
+      rule = 'GO DOWN';
+      next = weight != null ? snapWeight(ex, Math.round((weight * 0.9) / 2.5) * 2.5, equipment) : null;
+      reason = `Pain ${maxPain}/10 — come back lighter or swap the movement.`;
+    } else if (weight != null && aFirst > FFE_RULES.repHigh) {
+      rule = 'GO UP';
+      next = snapWeight(ex, weight + stepFor(ex, equipment), equipment);
+      reason = `First set hit ${aFirst} before failing — past the 12–15 window.`;
+    } else if (weight != null && aFirst < FFE_RULES.repLow) {
+      rule = 'GO DOWN';
+      next = snapWeight(ex, Math.round((weight * 0.9) / 2.5) * 2.5, equipment);
+      reason = `First set failed at ${aFirst} — under the 12–15 window.`;
+    } else {
+      rule = 'HOLD';
+      reason = aFirst
+        ? `Failed at ${aFirst} — inside the 12–15 window. Same weight next time.`
+        : 'Same weight next time.';
+    }
+
+    decisions.push({
+      muscle: p.muscle,
+      pairKey: key,
+      rule,
+      reason,
+      from: weight,
+      to: next,
+      call: next != null ? loadBreakdown(ex, next, { equipment }).plain : null,
+    });
+    stateWrites.push({
+      exercise_key: key,
+      working_weight: next ?? weight,
+      week1_weight: null,
+      last_decision: rule,
+      last_reason: reason,
+      swapped_to: null,
+    });
+  }
+
+  const totalSets = (log.sets ?? []).length;
+  const up = decisions.filter((d) => d.rule === 'GO UP').length;
+  return {
+    reply: {
+      ok: true,
+      workout: n,
+      decisions,
+      redFlags,
+      summary: [
+        `Workout ${n}: ${decisions.length} muscle group${decisions.length === 1 ? '' : 's'}, ${totalSets} extended set${totalSets === 1 ? '' : 's'}.`,
+        redFlags.length
+          ? `${redFlags.length} red flag(s) — see above.`
+          : `${up} weight(s) go up next time this workout comes around.`,
+      ],
+    },
+    writes: { sessionStatus: 'done', states: stateWrites },
+  };
+}
