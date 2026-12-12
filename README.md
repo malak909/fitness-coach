@@ -132,7 +132,17 @@ to run it, so the app serves the next workout in the cycle whenever you show
 up and invents nothing.
 
 The original 8-week block is still here: Plan tab → Program → "8-week
-block". Each program keeps its own logs, so switching loses nothing.
+block". It uses the same layout — the same three tabs, the workout on Today,
+sets logged inline, any logged set fixable with a tap — and the same row of
+workouts at the top, so **any workout can be opened and logged on any day**.
+The plan pins each one to a weekday; the row marks which is today's and ticks
+the ones already done this week. The two checklist days (Wednesday recovery,
+Saturday mobility) have no sets and finish with the same button.
+
+Each program keeps its own logs, and neither can erase the other's: starting
+an 8-week block clears only that block's previous training log. The Full,
+Fast, Extended workouts, their next-time weights and the bodyweight history
+(one history, shared by both programs) stay where they are.
 
 ## What it does
 
@@ -287,7 +297,7 @@ calendar your running is.
 | `selftest-equivalence.mjs` | `node selftest-equivalence.mjs` — stand-in weights and the one-thread round trip |
 | `selftest-logging.mjs` | `node selftest-logging.mjs` — warm-ups stay out of the rules, previous sets, progress |
 | `selftest-equipment.mjs` | `node selftest-equipment.mjs` — 44 assertions: the gym profile changes the calls, and an empty one changes nothing |
-| `data/coach.db` | PC data. Git-ignored. |
+| `data/coach.db` | PC data. Git-ignored. **Testing the PC server? Point it at a throwaway file with `COACH_DB=path` — that is the only variable `db.mjs` reads, and any other name silently writes here.** |
 
 ## Your gym
 

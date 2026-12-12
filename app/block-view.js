@@ -7,19 +7,34 @@
 // lift its next-time call, then the cooldown. Same three tabs. The old
 // session screen, Log, Review and Goals tabs are not used in this layout.
 //
+// "The same" also means every workout can be logged, on any day:
+//   - a switcher at the top opens any of the block's workouts, exactly like
+//     the 1-5 row in FFE. The plan pins each workout to a weekday, and the
+//     first cut of this screen showed only that day's — so on a Saturday the
+//     lifting days could not be reached at all;
+//   - the two checklist days (Wednesday recovery, Saturday mobility) have no
+//     sets, and had no way to be logged as done. They finish like any other.
+//
 // Everything the block's rules need still reaches them: weight and reps per
 // set, pain through the one-tap "felt off", and the run gate's next-morning
 // pain, which is asked for on Today the morning after a run.
 
 import { stepperRow, feltPanel, warmupCard, weighInCard } from './ffe-view.js';
 
-let C = null; // { el, api, toast, render, collapsible, setTopbar }
+let C = null; // { el, api, toast, render, collapsible, setTopbar, dayQuery }
 export function mountBlock(ctx) { C = ctx; }
 
 const draft = new Map();
 let lastSummary = null;
+let picked = null; // workout opened from the switcher; null = whatever today calls for
 
 const fmt = (n) => (n == null ? '—' : Number.isInteger(n) ? String(n) : String(Math.round(n * 10) / 10));
+
+// Chip labels: the plan's own names are too long for a row of buttons.
+const SHORT = {
+  lowerA: 'Lower A', upperA: 'Upper A', recovery: 'Recovery',
+  lowerB: 'Lower B', upperB: 'Upper B', mobility: 'Mobility', off: 'Rest',
+};
 
 // What the reps field means for this exercise.
 const unitWord = (ex) => (ex.unit === 's' ? 'Seconds' : ex.unit === 'm' ? 'Meters' : 'Reps');
@@ -47,14 +62,31 @@ function d4(ex) {
   return draft.get(ex.key);
 }
 
+// The day to load: an explicit ?date= from the URL, plus the picked workout.
+function dayUrl() {
+  const base = C.dayQuery ? C.dayQuery() : '/api/day';
+  return picked ? `${base}${base.includes('?') ? '&' : '?'}session=${picked}` : base;
+}
+
+function addDays(iso, n) {
+  const [y, m, d] = iso.split('-').map(Number);
+  const t = new Date(y, m - 1, d + n);
+  return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+}
+
 // ------------------------------------------------------------------- Today
 
 export async function viewBlockToday() {
   const { el, api, toast, render, setTopbar } = C;
-  // ?date=YYYY-MM-DD opens another day (back-logging a missed session).
-  const day = await api(C.dayQuery ? C.dayQuery() : '/api/day');
-  setTopbar(`${day.session.day} — ${day.session.name}`, `${day.weekLabel} · target RPE ${day.targetRpe}`);
+  const day = await api(dayUrl());
+  const onSchedule = day.session.key === day.scheduledKey;
+  setTopbar(
+    onSchedule ? `${day.session.day} — ${day.session.name}` : day.session.name,
+    `${day.weekLabel} · target RPE ${day.targetRpe}`,
+  );
   const wrap = el('div');
+
+  wrap.append(workoutSwitcher(day));
 
   // The run gate only moves the runs up when back and hip are 3/10 or less
   // the morning after. That answer has to be asked for, so it is, here.
@@ -66,26 +98,40 @@ export async function viewBlockToday() {
   if (lastSummary) wrap.append(summaryCard(lastSummary));
 
   const done = day.status === 'done';
-  if (done && !lastSummary) {
-    wrap.append(el('div', { class: 'card' }, [
-      el('h2', { text: 'Done for today' }),
-      el('p', { class: 'small muted', text:
-        'Next-time weights are set. To fix a set, tap it below — fixing it recalculates them.' }),
-    ]));
+  const checklistOnly = !day.exercises.length && !!day.session.checklist;
+
+  // One workout a day, like FFE: once today's is finished the page becomes
+  // "done" plus a preview of the next training day, not a form. The finished
+  // workout is still one tap away on the switcher, for fixing or adding a set.
+  if (done && !picked) {
+    if (!lastSummary) {
+      wrap.append(el('div', { class: 'card' }, [
+        el('h2', { text: 'Done for today' }),
+        el('p', { class: 'small muted', text: checklistOnly
+          ? `${day.session.name} is logged as done. To change that, tap it in the row above.`
+          : `${day.session.name} is finished and the next-time weights are set. To fix or add a set, tap it in the row above.` }),
+      ]));
+    }
+    // The day's cardio often happens after the lifting; keep it loggable.
+    if (day.cardio) wrap.append(cardioCard(day));
+    const next = await upNextCard(day);
+    if (next) wrap.append(next);
+    return wrap;
   }
 
   if (day.session.rest) {
     wrap.append(el('div', { class: 'card' }, [
       el('h2', { text: day.session.name }),
-      el('p', { class: 'small muted', text: day.session.focus || 'Rest day. Recovery is part of the program.' }),
+      el('p', { class: 'small muted', text: 'Rest day. Recovery is part of the program.' }),
     ]));
     if (day.cardio) wrap.append(cardioCard(day));
     return wrap;
   }
 
-  if (!done) wrap.append(warmupCard(day.warmup, !day.exercises.some((e) => e.logged.length)));
+  // No note: in this program the warm-up is simply part of the plan.
+  if (!done) wrap.append(warmupCard(day.warmup, !day.exercises.some((e) => e.logged.length), null));
 
-  // Mobility days are a checklist, not sets.
+  // Recovery and mobility days are a checklist, not sets.
   if (day.session.checklist) wrap.append(checklistCard(day));
 
   if (day.session.circuit && day.exercises.length) {
@@ -96,25 +142,59 @@ export async function viewBlockToday() {
     ]));
   }
 
-  day.exercises.forEach((ex, i) => wrap.append(exerciseCard(day, ex, i, done)));
+  day.exercises.forEach((ex, i) => wrap.append(exerciseCard(day, ex, i)));
 
   if (day.cardio) wrap.append(cardioCard(day));
 
   const logged = day.exercises.reduce((a, e) => a + e.logged.filter((s) => s.kind !== 'warmup').length, 0);
   const target = day.exercises.reduce((a, e) => a + (e.sets ?? 0), 0);
-  if (!done && logged > 0) {
+
+  if (done) {
+    // Opened from the switcher after it was finished: say what touching it does.
+    const kids = [el('p', { class: 'small muted', style: 'margin:0', text: checklistOnly
+      ? `${day.session.name} is logged as done.`
+      : `${day.session.name} is finished. Fixing, deleting or adding a set recalculates its next-time weights.` })];
+    if (checklistOnly) {
+      // A checklist day has no sets to delete, so a mis-tapped Finish needs
+      // its own way back.
+      kids.push(el('button', {
+        class: 'btn sm', style: 'margin-top:8px', text: 'Not done after all',
+        onclick: async (ev) => {
+          ev.target.disabled = true;
+          try {
+            await api('/api/session/status', { date: day.date, sessionKey: day.session.key, status: 'in_progress' }, 'POST');
+            toast(`${day.session.name} reopened.`, 'ok');
+            render();
+          } catch (e) { toast(e.message, 'stop'); ev.target.disabled = false; }
+        },
+      }));
+    }
+    wrap.append(el('div', { class: 'card tight' }, kids));
+  } else if (checklistOnly || logged > 0) {
+    // Finish line. A lifting day needs at least one set — ending an empty
+    // workout is a misclick, not a decision. A checklist day has no sets at
+    // all, so its Finish is always there.
     wrap.append(el('div', { class: 'card' }, [
       el('div', { class: 'spread' }, [
-        el('span', { class: 'small muted', text: `${logged} of ${target} sets logged` }),
+        el('span', { class: 'small muted', text: checklistOnly
+          ? 'Tick it off, then log the day as done.'
+          : `${logged} of ${target} sets logged` }),
         el('button', {
           class: 'btn primary', text: 'Finish workout',
           onclick: async (ev) => {
             ev.target.disabled = true;
             try {
-              lastSummary = await api('/api/session/end',
-                { date: day.date, sessionKey: day.session.key, status: 'done' }, 'POST');
+              if (checklistOnly) {
+                await api('/api/session/status', { date: day.date, sessionKey: day.session.key, status: 'done' }, 'POST');
+                lastSummary = null;
+                toast(`${day.session.name} logged as done.`, 'ok');
+              } else {
+                lastSummary = await api('/api/session/end',
+                  { date: day.date, sessionKey: day.session.key, status: 'done' }, 'POST');
+                toast('Workout saved. Next-time weights are set.', 'ok');
+              }
               draft.clear();
-              toast('Workout saved. Next-time weights are set.', 'ok');
+              picked = null; // back to what today calls for
               render();
             } catch (e) { toast(e.message, 'stop'); ev.target.disabled = false; }
           },
@@ -127,13 +207,63 @@ export async function viewBlockToday() {
   return wrap;
 }
 
-function exerciseCard(day, ex, i, sessionDone) {
+// Open any workout in the block, on any day. Today's is marked; a tick means
+// it is already logged this week.
+function workoutSwitcher(day) {
+  const { el, render } = C;
+  return el('div', { class: 'card tight' }, [
+    el('div', { class: 'small', style: 'font-weight:600;margin-bottom:6px', text: 'Workout' }),
+    el('div', { class: 'chips', style: 'flex-wrap:wrap' }, day.workouts.map((w) => {
+      const name = SHORT[w.key] ?? w.name;
+      return el('button', {
+        class: 'chip sm' + (w.key === day.session.key ? ' sel' : ''),
+        text: `${name}${w.doneThisWeek ? ' ✓' : ''}${w.today ? ' ·today' : ''}`,
+        'aria-label': `${w.name}${w.today ? ', today' : `, usually ${w.day}`}${w.doneThisWeek ? ', done this week' : ''}`,
+        onclick: () => {
+          if (picked === w.key) return;
+          picked = w.key;
+          lastSummary = null;
+          draft.clear();
+          render();
+        },
+      });
+    })),
+  ]);
+}
+
+// The next training day on the calendar, skipping rest days — the block's
+// answer to FFE's "Up next: workout N".
+async function upNextCard(day) {
+  const { el, api, collapsible } = C;
+  for (let i = 1; i <= 3; i++) {
+    let next;
+    try { next = await api(`/api/day?date=${addDays(day.date, i)}`); } catch { return null; }
+    if (next.session.rest) continue;
+    const body = el('div');
+    for (const item of next.session.checklist ?? []) {
+      body.append(el('div', { class: 'small muted', style: 'padding:3px 0', text: '· ' + item }));
+    }
+    next.exercises.forEach((ex, n) => {
+      body.append(el('div', { class: 'spread', style: 'padding:6px 0;border-bottom:1px solid var(--line)' }, [
+        el('span', { class: 'small', style: 'flex:1', text: `${n + 1} · ${ex.name}` }),
+        el('span', { class: 'small muted', text: ex.weight != null ? `${fmt(ex.weight)} lb` : '' }),
+      ]));
+    });
+    if (next.cardio) {
+      body.append(el('div', { class: 'small muted', style: 'padding-top:6px', text: `Cardio: ${next.cardio.prescription ?? next.cardio.label}` }));
+    }
+    return collapsible(`Up next: ${next.session.day} — ${next.session.name}`, body);
+  }
+  return null;
+}
+
+function exerciseCard(day, ex, i) {
   const { el, api, toast, render } = C;
   const d = d4(ex);
   const working = ex.logged.filter((s) => s.kind !== 'warmup');
   const allDone = ex.setsRemaining === 0;
   const card = el('div', { class: 'card' + (allDone ? ' tight' : '') });
-  const redraw = () => card.replaceWith(exerciseCard(day, ex, i, sessionDone));
+  const redraw = () => card.replaceWith(exerciseCard(day, ex, i));
 
   card.append(el('div', { class: 'spread' }, [
     el('strong', { style: 'font-size:15px', text: `${i + 1} · ${ex.name}` }),
@@ -193,8 +323,7 @@ function exerciseCard(day, ex, i, sessionDone) {
 
   if (d.coach) card.append(el('p', { class: 'small', style: 'margin:6px 0 0;color:var(--accent)', text: d.coach }));
 
-  // A finished day shows its sets for fixing, not a form.
-  if (sessionDone) return card;
+  // All prescribed sets in: offer one more quietly instead of a full form.
   if (allDone && !d.more) {
     card.append(el('button', {
       class: 'btn sm', style: 'margin-top:8px', text: 'Log another set',
@@ -234,6 +363,7 @@ function exerciseCard(day, ex, i, sessionDone) {
           d.felt = null;
           d.more = false;
           if (r.stop) toast(r.call, 'stop');
+          else if (r.redecided) toast('Set added. Next-time weights recalculated.', 'ok');
           render();
         } catch (e) { toast(e.message, 'stop'); }
         d.busy = false;
@@ -288,10 +418,11 @@ function setEditor(ex, s, d, redraw) {
 
 function checklistCard(day) {
   const { el } = C;
-  const date = day.date;
   const body = el('div');
   day.session.checklist.forEach((item, i) => {
-    const key = `blk-cl:${date}:${i}`;
+    // Per day AND per workout: two checklist days opened on one date must not
+    // share their ticks.
+    const key = `blk-cl:${day.date}:${day.session.key}:${i}`;
     const box = el('input', { type: 'checkbox' });
     box.checked = localStorage.getItem(key) === '1';
     const row = el('label', { class: 'check' + (box.checked ? ' on' : '') }, [box, el('span', { text: item })]);
@@ -301,6 +432,10 @@ function checklistCard(day) {
     });
     body.append(row);
   });
+  if (day.session.circuit && (day.session.rounds ?? 1) > 1) {
+    body.append(el('p', { class: 'small', style: 'margin:8px 0 0', text:
+      `Circuit — ${day.session.rounds} rounds: go down the list once, then round again.` }));
+  }
   if (day.session.circuitNote) body.append(el('p', { class: 'small muted', text: day.session.circuitNote }));
   return el('div', { class: 'card' }, [el('h2', { text: day.session.name }), body]);
 }
@@ -315,12 +450,15 @@ function cardioCard(day) {
     card.append(el('div', { class: 'small muted', text:
       `Run week ${c.runWeek} of 8. Runs only move up when your back and hip are 3/10 or less the morning after.` }));
   }
-  for (const r of day.cardioLogged ?? []) {
+  // Only this workout's kind of cardio: with any workout openable on any day,
+  // Saturday's logged run must not tick Monday's bike as done.
+  const mine = (day.cardioLogged ?? []).filter((r) => r.type === c.type);
+  for (const r of mine) {
     card.append(el('div', { class: 'small', style: 'margin-top:4px', text:
       `✓ Done${r.duration_sec ? ` · ${Math.round(r.duration_sec / 60)} min` : ''}` }));
   }
-  if (!(day.cardioLogged ?? []).length) {
-    let minutes = 20;
+  if (!mine.length) {
+    let minutes = c.minutes ?? 20;
     const form = el('div');
     const build = () => {
       form.innerHTML = '';

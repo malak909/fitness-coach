@@ -327,8 +327,12 @@ export function scoreGoals(snap, { asOfWeek = BLOCK_WEEKS } = {}) {
   const strengthHit = scoredMain.length > 0 && scoredMain.every((m) => m.hit);
 
   // 6. Cut — down 4-8 lb and >= 1" waist
-  const bw = snap.checkins.map((c) => num(c.bodyweight)).filter((x) => x != null);
-  const wa = snap.checkins.map((c) => num(c.waist)).filter((x) => x != null);
+  // Only check-ins made inside this block. Bodyweight history now survives a
+  // new block (it is shared with Full, Fast, Extended), and anything logged
+  // before this block's start date carries week 0.
+  const inBlock = snap.checkins.filter((c) => (c.week ?? 0) >= 1);
+  const bw = inBlock.map((c) => num(c.bodyweight)).filter((x) => x != null);
+  const wa = inBlock.map((c) => num(c.waist)).filter((x) => x != null);
   const bwNow = bw.length ? bw[bw.length - 1] : null;
   const waNow = wa.length ? wa[wa.length - 1] : null;
   const bwDrop = bwNow != null && block.start_weight ? r1(block.start_weight - bwNow) : null;
@@ -336,10 +340,10 @@ export function scoreGoals(snap, { asOfWeek = BLOCK_WEEKS } = {}) {
   const cutHit = bwDrop != null && bwDrop >= 4 && waDrop != null && waDrop >= 1;
 
   // 7. Mobility — 5+ days a week
-  const weeksWithData = [...new Set(snap.checkins.map((c) => c.week))].filter((w) => w <= asOfWeek);
+  const weeksWithData = [...new Set(inBlock.map((c) => c.week))].filter((w) => w <= asOfWeek);
   const mobilityWeeks = weeksWithData.map((w) => ({
     week: w,
-    days: snap.checkins.filter((c) => c.week === w && c.mobility_done).length,
+    days: inBlock.filter((c) => c.week === w && c.mobility_done).length,
   }));
   const mobilityAvg = r1(avg(mobilityWeeks.map((m) => m.days)));
   const mobilityHit = mobilityAvg != null && mobilityAvg >= 5;

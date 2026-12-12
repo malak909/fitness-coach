@@ -144,7 +144,7 @@ export async function viewFfeToday() {
   if (day.thisWorkoutDone) {
     wrap.append(el('div', { class: 'card tight' }, [
       el('p', { class: 'small muted', style: 'margin:0', text:
-        `Workout ${day.workout} is finished. Fixing or deleting a set above recalculates its next-time weights.` }),
+        `Workout ${day.workout} is finished. Fixing, deleting or adding a set recalculates its next-time weights.` }),
     ]));
   } else if (day.progress.setsLogged > 0 && !day.sessionDone) {
     wrap.append(el('div', { class: 'card' }, [
@@ -194,16 +194,18 @@ function workoutSwitcher(day) {
   ]);
 }
 
+const FFE_WARMUP_NOTE =
+  'From your original plan, built around your back, hip and shoulder. The Stoppani program has no warm-up of its own.';
+
 // The 10-minute warm-up from the original plan, which was written for a
 // back/hip/shoulder history. The Stoppani article has none, and this program
 // takes deadlifts and squats to failure. Ticks are per day, so tomorrow starts
 // unticked.
-export function warmupCard(warmup, open = true) {
+export function warmupCard(warmup, open = true, note = FFE_WARMUP_NOTE) {
   const { el } = C;
   const date = new Date().toISOString().slice(0, 10);
   const body = el('div');
-  body.append(el('p', { class: 'small muted', style: 'margin:0 0 4px', text:
-    'From your original plan, built around your back, hip and shoulder. The Stoppani program has no warm-up of its own.' }));
+  if (note) body.append(el('p', { class: 'small muted', style: 'margin:0 0 4px', text: note }));
   warmup.steps.forEach((step, i) => {
     const key = `ffe-wu:${date}:${i}`;
     const box = el('input', { type: 'checkbox' });
@@ -329,6 +331,7 @@ function pairCard(day, pair) {
           d.coach = r.reply;
           d.felt = null;
           if (r.stop) toast(r.reply, 'stop');
+          else if (r.redecided) toast('Set added. Next-time weights recalculated.', 'ok');
           render();
         } catch (e) { toast(e.message, 'stop'); }
         d.busy = false;

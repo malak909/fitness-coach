@@ -158,9 +158,13 @@ const dump = await api('/api/export');
 ok('export carries the data', dump.sessions.length === 1 && dump.checkins.length === 6);
 
 await api('/api/block', { startDate: '2027-03-01' });
-ok('new block clears the old logs', (await api('/api/checkin')).rows.length === 0);
+const fresh = await api('/api/export');
+ok('a new block clears the old block\'s training log', fresh.sessions.length === 0 && fresh.cardio.length === 0,
+  `${fresh.sessions.length} sessions, ${fresh.cardio.length} cardio`);
+ok('but keeps the bodyweight history', fresh.checkins.length === 6, `${fresh.checkins.length} check-ins`);
+ok('stamped as before the new block', fresh.checkins.every((c) => c.week === 0));
 const imp = await api('/api/import', { doc: dump });
-ok('import restores it', (await api('/api/checkin')).rows.length === 6, imp.summary);
+ok('import restores it', (await api('/api/export')).sessions.length === 1, imp.summary);
 const after = await api('/api/day?date=2026-12-14');
 ok('imported state still prescribes 145',
   after.exercises.find((e) => e.key === 'box_squat').weight === 145);
@@ -332,3 +336,94 @@ console.log(process.exitCode ? '\nFAILURES above (edit).' : 'Set-fixing checks p
   ok('fixing a finished block session re-decides it', r.redecided === true);
 }
 console.log(process.exitCode ? '\nFAILURES above (block).' : 'Block layout checks passed too.');
+
+// ------------------------------------- nothing erases the other program
+// The regression this guards: "Start block" (and the first bodyweight logged
+// with no block yet) used to empty every list in the document, taking the
+// Full, Fast, Extended log and its next-time weights with it.
+{
+  const isFfe = (k) => String(k).startsWith('ffe_w');
+  const before = await api('/api/export');
+  const ffeSessions = before.sessions.filter((s) => isFfe(s.session_key)).length;
+  const ffeStates = before.states.filter((s) => isFfe(s.exercise_key)).length;
+  const weighIns = before.checkins.length;
+  const nextBefore = (await api('/api/ffe/day?date=2027-02-01')).next;
+  ok('there is FFE history to lose', ffeSessions > 0 && ffeStates > 0, `${ffeSessions} workouts, ${ffeStates} weights`);
+
+  await api('/api/block', { startDate: '2027-02-01' }, 'POST');
+  const after = await api('/api/export');
+  ok('starting a block keeps every FFE workout', after.sessions.filter((s) => isFfe(s.session_key)).length === ffeSessions);
+  ok('and every FFE next-time weight', after.states.filter((s) => isFfe(s.exercise_key)).length === ffeStates);
+  ok('and the bodyweight history', after.checkins.length === weighIns, `${after.checkins.length} of ${weighIns}`);
+  ok('while the old block\'s own sessions are gone', after.sessions.every((s) => isFfe(s.session_key)));
+  ok('FFE still knows where its cycle is', (await api('/api/ffe/day?date=2027-02-01')).next === nextBefore);
+
+  // A phone that has never started a block: bodyweight must not need one.
+  await api('/api/import', { doc: { block: null, sessions: [] } }, 'POST');
+  ok('a clean phone has no block', (await api('/api/export')).block == null);
+  const D = '2027-02-10';
+  const k = (await api(`/api/ffe/day?date=${D}`)).pairs[0].key;
+  await api('/api/ffe/set', { date: D, workout: 1, pairKey: k, weight: 50, aReps: 13, bReps: 6 }, 'POST');
+  await api('/api/ffe/end', { date: D, workout: 1 }, 'POST');
+  await api('/api/checkin', { date: D, bodyweight: 210 }, 'POST');
+  const ex = await api('/api/export');
+  ok('bodyweight logs without a block', ex.checkins.length === 1 && ex.checkins[0].bodyweight === 210);
+  ok('and does not quietly start one', ex.block == null);
+  ok('and the FFE workout is still there', ex.sessions.length === 1 && ex.states.some((s) => isFfe(s.exercise_key)));
+
+  // A set added after Finish re-decides the workout.
+  const more = await api('/api/ffe/set', { date: D, workout: 1, pairKey: k, weight: 50, aReps: 13, bReps: 5 }, 'POST');
+  ok('an FFE set added after Finish re-decides it', more.redecided === true);
+}
+
+// ------------------------------- the 8-week block: every workout, any day
+// What Tony asked for: log each workout like the other program. The block
+// pins workouts to weekdays, so on a Saturday the lifting days could not be
+// opened, and the two checklist days could not be logged as done at all.
+{
+  const D0 = '2027-03-01';   // a Monday
+  const SAT = '2027-03-06';
+  await api('/api/block', { startDate: D0, startWeight: 212 }, 'POST');
+
+  let day = await api(`/api/day?date=${SAT}`);
+  ok('Saturday calls for the mobility day', day.session.key === 'mobility' && day.scheduledKey === 'mobility');
+  ok('the switcher lists every workout and marks today\'s',
+    day.workouts.length === 7 && day.workouts.filter((w) => w.today).map((w) => w.key).join() === 'mobility');
+
+  day = await api(`/api/day?date=${SAT}&session=lowerA`);
+  ok('any workout can be opened on any day', day.session.key === 'lowerA' && day.exercises.length > 0, day.session.name);
+  const ex = day.exercises[0];
+  await api('/api/set', { date: SAT, sessionKey: 'lowerA', exerciseKey: ex.key, weight: 135, reps: ex.repHigh }, 'POST');
+
+  day = await api(`/api/day?date=${SAT}`);
+  ok('a workout under way is what a reload shows', day.session.key === 'lowerA', day.session.name);
+
+  const end = await api('/api/session/end', { date: SAT, sessionKey: 'lowerA', status: 'done' }, 'POST');
+  ok('it finishes with its next-time call', end.decisions.length === 1, end.decisions[0]?.rule);
+
+  day = await api(`/api/day?date=${SAT}`);
+  ok('then the day goes back to what the calendar says', day.session.key === 'mobility');
+  ok('and the switcher ticks Lower A as done this week',
+    day.workouts.find((w) => w.key === 'lowerA').doneThisWeek === true);
+
+  // The checklist day: no sets, still loggable.
+  await api('/api/session/status', { date: SAT, sessionKey: 'mobility', status: 'done' }, 'POST');
+  day = await api(`/api/day?date=${SAT}`);
+  ok('a checklist day can be logged as done', day.status === 'done');
+  await api('/api/session/status', { date: SAT, sessionKey: 'mobility', status: 'in_progress' }, 'POST');
+  ok('and un-done again', (await api(`/api/day?date=${SAT}`)).status === 'in_progress');
+  await api('/api/session/status', { date: SAT, sessionKey: 'mobility', status: 'done' }, 'POST');
+
+  const dash = await api('/api/dashboard');
+  ok('attendance counts the two block workouts, not the FFE one', dash.attendance.counted === 2,
+    `counted ${dash.attendance.counted}`);
+
+  const more = await api('/api/set', { date: SAT, sessionKey: 'lowerA', exerciseKey: ex.key, weight: 135, reps: ex.repHigh }, 'POST');
+  ok('a set added to a finished block workout re-decides it', more.redecided === true);
+
+  // The preview of the next training day skips Sunday's rest.
+  const sun = await api('/api/day?date=2027-03-07');
+  const mon = await api('/api/day?date=2027-03-08');
+  ok('Sunday is rest and Monday is Lower A again', sun.session.rest === true && mon.session.key === 'lowerA');
+}
+console.log(process.exitCode ? '\nFAILURES above (any-day).' : 'Any-workout, any-day checks passed too.');

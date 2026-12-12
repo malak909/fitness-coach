@@ -106,10 +106,24 @@ export function previousOuting(snap, exerciseKey, before) {
   return sets.length ? { date: last.date, sets } : null;
 }
 
-export function dayPlan(snap, dateISO = todayISO()) {
+export function dayPlan(snap, dateISO = todayISO(), pick = null) {
   const block = snap.block;
   const week = weekOf(block.start_date, dateISO) || 1;
-  const sessionKey = sessionKeyForDate(dateISO);
+
+  // Which workout this is. The plan pins each one to a weekday, but a missed
+  // Monday must not make Lower A unreachable until next week — so, like the
+  // 1-5 switcher in Full, Fast, Extended, any workout can be opened and logged
+  // on any day. An explicit pick wins; otherwise a workout already under way
+  // today (so a reload mid-session does not bounce back to the weekday's);
+  // otherwise the weekday's own.
+  const scheduledKey = sessionKeyForDate(dateISO);
+  const underway = snap.sessions
+    .filter((s) => s.date === dateISO && s.status === 'in_progress'
+      && SESSIONS[s.session_key] && (s.sets ?? []).length)
+    .sort((a, b) => a.id - b.id);
+  const sessionKey = pick && SESSIONS[pick]
+    ? pick
+    : (underway.length ? underway[underway.length - 1].session_key : scheduledKey);
   const session = SESSIONS[sessionKey];
   const log = snap.sessions.find((s) => s.date === dateISO && s.session_key === sessionKey);
   const loggedSets = log?.sets ?? [];
@@ -197,6 +211,15 @@ export function dayPlan(snap, dateISO = todayISO()) {
     exercises,
     cardio,
     cardioLogged: snap.cardio.filter((c) => c.date === dateISO),
+    // For the workout switcher: every workout in week order, which one the
+    // calendar says is today's, and which are already logged this week.
+    scheduledKey,
+    workouts: Object.values(SESSIONS).map((s) => ({
+      key: s.key, name: s.name, day: s.day, rest: !!s.rest,
+      today: s.key === scheduledKey,
+      doneThisWeek: snap.sessions.some((x) => x.week === week && x.session_key === s.key
+        && (x.status === 'done' || x.status === 'partial')),
+    })),
     warmup: WARMUP,
     cooldown: COOLDOWN,
     status: log?.status ?? null,
@@ -449,11 +472,17 @@ export function endSession(snap, { date = todayISO(), sessionKey, status, notes 
   const avgRpe = rpes.length ? Math.round((rpes.reduce((a, b) => a + b, 0) / rpes.length) * 10) / 10 : null;
   const worstPain = pains.length ? Math.max(...pains) : 0;
 
+  // Plain sentences. RPE is only mentioned when it was actually logged — the
+  // one-tap layout does not ask for it, and "average RPE —" says nothing.
+  const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const ups = decisions.filter((d) => d.rule === 'GO UP').length;
   const summary = [
-    `${session.name}, week ${week}: ${dailyRows.length} exercises, ${sets.length} sets, average top-set RPE ${avgRpe ?? '—'}.`,
+    `${session.name}, week ${week}: ${count(dailyRows.length, 'exercise')}, ${count(sets.length, 'set')}`
+      + `${avgRpe != null ? `, average top-set RPE ${avgRpe}` : ''}.`,
     worstPain >= 4
       ? `Worst pain ${worstPain}/10 — ${worstPain >= 6 ? 'stop that movement and get it checked' : 'modify next session'}.`
-      : `Pain stayed at ${worstPain}/10. ${decisions.filter((d) => d.rule === 'GO UP').length} lift(s) go up next time.`,
+      : `${worstPain === 0 ? 'No pain reported.' : `Pain stayed at ${worstPain}/10.`} `
+        + `${ups === 0 ? 'No lifts go' : ups === 1 ? '1 lift goes' : `${ups} lifts go`} up next time.`,
   ];
 
   return {

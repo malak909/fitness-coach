@@ -41,10 +41,26 @@ async function requireBlock() {
   return d;
 }
 
-/** core/ wants a snapshot; the stored document already is one. */
+// Both programs keep their logs in the one stored document. Full, Fast,
+// Extended keys everything "ffe_w..."; the 8-week block owns the rest.
+const isFfeKey = (k) => typeof k === 'string' && k.startsWith('ffe_w');
+
+/**
+ * The 8-week block's view of the document: its own sessions and lift states
+ * only. Without this, its attendance ("N of 48 sessions") counted Full, Fast,
+ * Extended workouts too.
+ */
 // Older saved documents predate session customisation; default it rather than
 // letting sessionExercises() see undefined.
-const snapOf = (d) => (d.custom ? d : { ...d, custom: [] });
+const snapOf = (d) => ({
+  ...d,
+  custom: d.custom ?? [],
+  sessions: d.sessions.filter((s) => !isFfeKey(s.session_key)),
+  states: d.states.filter((s) => !isFfeKey(s.exercise_key)),
+});
+
+/** Full, Fast, Extended reads the whole document and filters by key itself. */
+const ffeSnapOf = (d) => d;
 
 function findOrMakeSession(d, date, week, sessionKey) {
   let s = d.sessions.find((x) => x.date === date && x.session_key === sessionKey);
@@ -109,13 +125,24 @@ const routes = {
         active: 1,
         created_at: new Date().toISOString(),
       };
-      d.sessions = []; d.cardio = []; d.checkins = []; d.tests = []; d.states = []; d.custom = [];
+      // Starting a block clears the BLOCK's previous training log — and
+      // nothing else. This line used to empty every list in the document,
+      // which silently erased Full, Fast, Extended workouts, their next-time
+      // weights and the whole bodyweight history the moment "Start block" was
+      // tapped (or the first bodyweight was logged with no block yet).
+      d.sessions = d.sessions.filter((s) => isFfeKey(s.session_key));
+      d.states = d.states.filter((s) => isFfeKey(s.exercise_key));
+      d.cardio = []; d.tests = []; d.custom = [];
+      // Check-ins stay: bodyweight is one history across both programs. They
+      // are re-stamped against the new start date, so anything from before
+      // this block is week 0, which the block's weekly maths ignores.
+      for (const c of d.checkins) c.week = weekOf(body.startDate, c.date);
       return { ok: true, block: d.block };
     }),
 
   'GET /api/day': async (_b, params) => {
     const d = await requireBlock();
-    return dayPlan(snapOf(d), params.get('date') || todayISO());
+    return dayPlan(snapOf(d), params.get('date') || todayISO(), params.get('session'));
   },
 
   'POST /api/set': async (body) => {
@@ -125,6 +152,15 @@ const routes = {
     const session = findOrMakeSession(d, w.date, w.week, w.session_key);
     session.sets.push({ id: d.seq++, ...writes.set, created_at: new Date().toISOString() });
     putState(d, writes.state);
+    // A set added to a workout that was already finished: work its next-time
+    // calls out again, so "done" never means "decided on half the sets".
+    if (session.status === 'done') {
+      const out = endSession(snapOf(d), {
+        date: session.date, sessionKey: session.session_key, status: 'done', notes: session.notes,
+      });
+      for (const st of out.writes.states) putState(d, st);
+      reply.redecided = true;
+    }
     await store.save();
     reply.sessionLogId = session.id;
     return reply;
@@ -176,7 +212,9 @@ const routes = {
   'POST /api/set/edit': async (body) => {
     const d = await requireBlock();
     const id = int(body.id);
-    const session = d.sessions.find((s) => (s.sets ?? []).some((r) => r.id === id));
+    const session = d.sessions.find(
+      (s) => !isFfeKey(s.session_key) && (s.sets ?? []).some((r) => r.id === id),
+    );
     if (!session) fail('That set is not there any more.', 404);
     const row = session.sets.find((r) => r.id === id);
     if (body.remove) {
@@ -295,10 +333,12 @@ const routes = {
     };
   },
 
+  // No block required: bodyweight is logged from both programs, and Full, Fast,
+  // Extended has no block at all. Week 0 means "not inside a block".
   'POST /api/checkin': async (body) => {
-    const d = await requireBlock();
+    const d = await doc();
     const date = body.date || todayISO();
-    const week = weekOf(d.block.start_date, date) || 1;
+    const week = d.block ? (weekOf(d.block.start_date, date) || 1) : 0;
     const row = {
       date, week,
       bodyweight: num(body.bodyweight), waist: num(body.waist),
@@ -317,7 +357,7 @@ const routes = {
     return { ok: true, checkin: d.checkins.find((c) => c.date === date) };
   },
 
-  'GET /api/checkin': async () => ({ rows: (await requireBlock()).checkins }),
+  'GET /api/checkin': async () => ({ rows: (await doc()).checkins }),
 
   'POST /api/test': async (body) => {
     const d = await requireBlock();
@@ -379,15 +419,20 @@ const routes = {
   'GET /api/ffe/plan': () => ({ rules: FFE_RULES, workouts: FFE_WORKOUTS }),
 
   'GET /api/ffe/day': async (_b, params) =>
-    ffeDay(snapOf(await doc()), params?.get('date') || todayISO(), params?.get('workout')),
+    ffeDay(ffeSnapOf(await doc()), params?.get('date') || todayISO(), params?.get('workout')),
 
   'POST /api/ffe/set': async (body) => {
     const d = await doc();
-    const { reply, writes } = ffeLogSet(snapOf(d), body);
+    const { reply, writes } = ffeLogSet(ffeSnapOf(d), body);
     const w = writes.session;
     const session = findOrMakeSession(d, w.date, w.week ?? 1, w.session_key);
     session.sets.push({ id: d.seq++, ...writes.set, created_at: new Date().toISOString() });
     if (writes.state) putState(d, writes.state);
+    if (session.status === 'done') {
+      const out = ffeEndWorkout(ffeSnapOf(d), { date: session.date, workout: Number(session.session_key.slice(5)) });
+      for (const st of out.writes.states) putState(d, st);
+      reply.redecided = true;
+    }
     await store.save();
     reply.sessionLogId = session.id;
     return reply;
@@ -418,7 +463,7 @@ const routes = {
     let redecided = false, reopened = false;
     if (session.status === 'done') {
       if (session.sets.length) {
-        const out = ffeEndWorkout(snapOf(d), { date: session.date, workout: Number(session.session_key.slice(5)) });
+        const out = ffeEndWorkout(ffeSnapOf(d), { date: session.date, workout: Number(session.session_key.slice(5)) });
         for (const st of out.writes.states) putState(d, st);
         redecided = true;
       } else {
@@ -432,7 +477,7 @@ const routes = {
 
   'POST /api/ffe/end': async (body) => {
     const d = await doc();
-    const out = ffeEndWorkout(snapOf(d), body);
+    const out = ffeEndWorkout(ffeSnapOf(d), body);
     const date = body.date || todayISO();
     const s = d.sessions.find((x) => x.date === date && x.session_key === `ffe_w${body.workout}`);
     if (s) s.status = out.writes.sessionStatus;

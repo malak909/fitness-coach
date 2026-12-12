@@ -51,8 +51,24 @@ function requireBlock() {
   return b;
 }
 
-/** Load the whole active block into the plain shape core/ expects. */
+const isFfeKey = (k) => typeof k === 'string' && k.startsWith('ffe_w');
+
+/**
+ * The 8-week block's view: its own sessions and lift states only. Full, Fast,
+ * Extended rows share these tables (keyed "ffe_w..."), and without this the
+ * block's attendance counted the other program's workouts.
+ */
 function snapshot() {
+  const s = fullSnapshot();
+  return {
+    ...s,
+    sessions: s.sessions.filter((x) => !isFfeKey(x.session_key)),
+    states: s.states.filter((x) => !isFfeKey(x.exercise_key)),
+  };
+}
+
+/** Everything in the active block, in the plain shape core/ expects. */
+function fullSnapshot() {
   const block = requireBlock();
   return {
     block,
@@ -114,6 +130,7 @@ const routes = {
   'GET /api/block': () => ({ block: q.activeBlock.get() ?? null, all: q.allBlocks.all(), today: todayISO() }),
 
   'POST /api/block': (body) => {
+    const old = q.activeBlock.get();
     q.deactivateBlocks.run();
     q.insertBlock.run(
       body.label || `8-week block from ${body.startDate}`,
@@ -121,15 +138,40 @@ const routes = {
     );
     const b = q.activeBlock.get();
     q.upsertRunState.run(b.id, 1, 0);
+    // Every table here is scoped to a block, so a new block used to hide the
+    // Full, Fast, Extended log and the whole bodyweight history. They are not
+    // the old block's to keep: the program's rows move onto the new block, and
+    // check-ins are copied across (the old block keeps its own record),
+    // stamped week 0 where they predate the new start.
+    if (old) {
+      q.moveFfeSessions.run(b.id, old.id);
+      q.moveFfeStates.run(b.id, old.id);
+      for (const c of q.checkinsInBlock.all(old.id)) {
+        q.copyCheckin.run(b.id, weekOf(b.start_date, c.date), c.id);
+      }
+    }
     return { ok: true, block: b };
   },
 
-  'GET /api/day': (_b, url) => dayPlan(snapshot(), url.searchParams.get('date') || todayISO()),
+  'GET /api/day': (_b, url) => dayPlan(
+    snapshot(), url.searchParams.get('date') || todayISO(), url.searchParams.get('session'),
+  ),
 
   'POST /api/set': (body) => {
     const snap = snapshot();
     const { reply, writes } = logSet(snap, body);
     reply.sessionLogId = persistSet(snap.block.id, writes);
+    // A set added to a workout that was already finished: work its next-time
+    // calls out again, so "done" never means "decided on half the sets".
+    const was = snap.sessions.find((s) => s.id === reply.sessionLogId);
+    if (was?.status === 'done') {
+      const out = endSession(snapshot(), { date: was.date, sessionKey: was.session_key, status: 'done', notes: was.notes });
+      for (const st of out.writes.states) {
+        q.upsertState.run(snap.block.id, st.exercise_key, st.working_weight, st.week1_weight,
+          st.last_decision, st.last_reason, st.swapped_to);
+      }
+      reply.redecided = true;
+    }
     return reply;
   },
 
@@ -294,8 +336,11 @@ const routes = {
     };
   },
 
+  // Everything, both programs: this is the backup, and the Progress pages
+  // read their history from it. The block-only view would silently leave the
+  // Full, Fast, Extended log out of both.
   'GET /api/export': () => {
-    const snap = snapshot();
+    const snap = fullSnapshot();
     return { exportedAt: new Date().toISOString(), ...snap };
   },
 
@@ -315,11 +360,11 @@ const routes = {
 
   'GET /api/ffe/plan': () => ({ rules: FFE_RULES, workouts: FFE_WORKOUTS }),
 
-  'GET /api/ffe/day': (_b, url) => ffeDay(snapshot(), url.searchParams.get('date') || todayISO(), url.searchParams.get('workout')),
+  'GET /api/ffe/day': (_b, url) => ffeDay(fullSnapshot(), url.searchParams.get('date') || todayISO(), url.searchParams.get('workout')),
 
   'POST /api/ffe/set': (body) => {
     const block = requireBlock();
-    const { reply, writes } = ffeLogSet(snapshot(), body);
+    const { reply, writes } = ffeLogSet(fullSnapshot(), body);
     const w = writes.session;
     const week = weekOf(block.start_date, w.date) || 1;
     const log = openSession(block.id, w.date, week, w.session_key);
@@ -335,6 +380,14 @@ const routes = {
         st.last_decision, st.last_reason, st.swapped_to,
       );
     }
+    if (log.status === 'done') {
+      const out = ffeEndWorkout(fullSnapshot(), { date: w.date, workout: Number(w.session_key.slice(5)) });
+      for (const s2 of out.writes.states) {
+        q.upsertState.run(block.id, s2.exercise_key, s2.working_weight, s2.week1_weight,
+          s2.last_decision, s2.last_reason, s2.swapped_to);
+      }
+      reply.redecided = true;
+    }
     reply.sessionLogId = log.id;
     return reply;
   },
@@ -343,7 +396,10 @@ const routes = {
   'POST /api/set/edit': (body) => {
     const block = requireBlock();
     const row = q.setById.get(int(body.id));
-    if (!row) throw Object.assign(new Error('That set is not there any more.'), { status: 404 });
+    // Never the other program's sets: those have their own route.
+    if (!row || isFfeKey(row.exercise_key)) {
+      throw Object.assign(new Error('That set is not there any more.'), { status: 404 });
+    }
     if (body.remove) {
       q.deleteSet.run(row.id);
       const left = q.setsFor.all(row.session_log_id).filter((s) => s.exercise_key === row.exercise_key);
@@ -393,11 +449,11 @@ const routes = {
         row.id,
       );
     }
-    const session = snapshot().sessions.find((s) => s.id === row.session_log_id);
+    const session = fullSnapshot().sessions.find((s) => s.id === row.session_log_id);
     let redecided = false, reopened = false;
     if (session?.status === 'done') {
       if (session.sets.length) {
-        const out = ffeEndWorkout(snapshot(), { date: session.date, workout: Number(session.session_key.slice(5)) });
+        const out = ffeEndWorkout(fullSnapshot(), { date: session.date, workout: Number(session.session_key.slice(5)) });
         for (const st of out.writes.states) {
           q.upsertState.run(block.id, st.exercise_key, st.working_weight, st.week1_weight,
             st.last_decision, st.last_reason, st.swapped_to);
@@ -413,7 +469,7 @@ const routes = {
 
   'POST /api/ffe/end': (body) => {
     const block = requireBlock();
-    const out = ffeEndWorkout(snapshot(), body);
+    const out = ffeEndWorkout(fullSnapshot(), body);
     const date = body.date || todayISO();
     const log = q.sessionOn.get(block.id, date, `ffe_w${body.workout}`);
     if (log) q.endSession.run('done', null, log.id);

@@ -210,6 +210,21 @@ export const q = {
         pain_back, pain_hip, pain_shoulder, form_clean, kind, notes)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ),
+  // A new block takes the other program's rows with it; see POST /api/block.
+  moveFfeSessions: db.prepare(
+    `UPDATE session_log SET block_id = ? WHERE block_id = ? AND substr(session_key, 1, 5) = 'ffe_w'`,
+  ),
+  moveFfeStates: db.prepare(
+    `UPDATE exercise_state SET block_id = ? WHERE block_id = ? AND substr(exercise_key, 1, 5) = 'ffe_w'`,
+  ),
+  copyCheckin: db.prepare(
+    `INSERT INTO checkin
+       (block_id, date, week, bodyweight, waist, sleep_hours, energy, mobility_done,
+        pain_back, pain_hip, pain_shoulder, notes, created_at)
+     SELECT ?, date, ?, bodyweight, waist, sleep_hours, energy, mobility_done,
+            pain_back, pain_hip, pain_shoulder, notes, created_at
+     FROM checkin WHERE id = ?`,
+  ),
   updateSetB: db.prepare(`UPDATE set_log SET weight = ?, reps = ?, reps_b = ? WHERE id = ?`),
   deleteSet: db.prepare(`DELETE FROM set_log WHERE id = ?`),
   setById: db.prepare(`SELECT * FROM set_log WHERE id = ?`),
