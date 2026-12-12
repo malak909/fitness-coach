@@ -51,7 +51,7 @@ function icons(to) {
 const DIST = join(here, 'dist');
 fresh(DIST);
 for (const f of [
-  'index.html', 'styles.css', 'ui.js', 'session.js', 'ffe-view.js', 'plates.js', 'chart.js', 'store.js', 'sw.js', 'manifest.webmanifest',
+  'index.html', 'styles.css', 'ui.js', 'session.js', 'ffe-view.js', 'block-view.js', 'plates.js', 'chart.js', 'store.js', 'sw.js', 'manifest.webmanifest',
 ]) {
   copy(APP, DIST, f);
 }

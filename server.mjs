@@ -22,7 +22,7 @@ import {
   weeklyReview, scoreGoals, runGate, blockReview, attendance, liftsForWeek, exerciseProgress,
 } from './core/analysis.mjs';
 import {
-  dayPlan, logSet, endSession, fromShorthand, todayISO, sessionKeyForDate, lookupExercise,
+  dayPlan, logSet, endSession, fromShorthand, todayISO, sessionKeyForDate, lookupExercise, rederiveState,
 } from './core/engine.mjs';
 import { q, openSession, setting, putSetting } from './db.mjs';
 
@@ -337,6 +337,41 @@ const routes = {
     }
     reply.sessionLogId = log.id;
     return reply;
+  },
+
+  // 8-week block: same contract as the phone's /api/set/edit.
+  'POST /api/set/edit': (body) => {
+    const block = requireBlock();
+    const row = q.setById.get(int(body.id));
+    if (!row) throw Object.assign(new Error('That set is not there any more.'), { status: 404 });
+    if (body.remove) {
+      q.deleteSet.run(row.id);
+      const left = q.setsFor.all(row.session_log_id).filter((s) => s.exercise_key === row.exercise_key);
+      for (const [i, s] of left.entries()) q.renumberSet.run(i + 1, s.id);
+    } else {
+      q.updateSetB.run(
+        body.weight !== undefined ? num(body.weight) : row.weight,
+        body.reps !== undefined ? int(body.reps) : row.reps,
+        row.reps_b, row.id,
+      );
+    }
+    const put = (st) => q.upsertState.run(block.id, st.exercise_key, st.working_weight, st.week1_weight,
+      st.last_decision, st.last_reason, st.swapped_to);
+    let session = snapshot().sessions.find((s) => s.id === row.session_log_id);
+    let redecided = false, reopened = false;
+    if (session?.status === 'done' && !session.sets.length) {
+      q.endSession.run('in_progress', session.notes, session.id);
+      reopened = true;
+      session = { ...session, status: 'in_progress' };
+    }
+    if (session?.status === 'done') {
+      const out = endSession(snapshot(), { date: session.date, sessionKey: session.session_key, status: 'done', notes: session.notes });
+      for (const st of out.writes.states) put(st);
+      redecided = true;
+    } else {
+      put(rederiveState(snapshot(), row.exercise_key));
+    }
+    return { ok: true, removed: !!body.remove, redecided, reopened };
   },
 
   // Same contract as the phone: fix or remove, re-decide a finished workout.

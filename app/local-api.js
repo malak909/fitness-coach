@@ -18,7 +18,7 @@ import {
   weeklyReview, scoreGoals, runGate, blockReview, attendance, liftsForWeek, exerciseProgress,
 } from './core/analysis.mjs';
 import {
-  dayPlan, logSet, endSession, fromShorthand, todayISO, sessionKeyForDate, lookupExercise,
+  dayPlan, logSet, endSession, fromShorthand, todayISO, sessionKeyForDate, lookupExercise, rederiveState,
 } from './core/engine.mjs';
 import * as store from './store.js';
 
@@ -167,6 +167,39 @@ const routes = {
       .forEach((r, i) => { r.set_index = i + 1; });
     await store.save();
     return { ok: true, removed: body.id };
+  },
+
+  // Fix or remove a logged set in the 8-week block — the same contract as the
+  // Full, Fast, Extended route. A finished session is re-decided from the
+  // corrected sets; otherwise the lift's stored weight is worked out again,
+  // so a deleted typo cannot linger as next session's starting weight.
+  'POST /api/set/edit': async (body) => {
+    const d = await requireBlock();
+    const id = int(body.id);
+    const session = d.sessions.find((s) => (s.sets ?? []).some((r) => r.id === id));
+    if (!session) fail('That set is not there any more.', 404);
+    const row = session.sets.find((r) => r.id === id);
+    if (body.remove) {
+      session.sets = session.sets.filter((r) => r.id !== id);
+      session.sets.filter((r) => r.exercise_key === row.exercise_key).forEach((r, i) => { r.set_index = i + 1; });
+    } else {
+      if (body.weight !== undefined) row.weight = num(body.weight);
+      if (body.reps !== undefined) row.reps = int(body.reps);
+    }
+    let redecided = false, reopened = false;
+    if (session.status === 'done' && !session.sets.length) {
+      session.status = 'in_progress';
+      reopened = true;
+    }
+    if (session.status === 'done') {
+      const out = endSession(snapOf(d), { date: session.date, sessionKey: session.session_key, status: 'done', notes: session.notes });
+      for (const st of out.writes.states) putState(d, st);
+      redecided = true;
+    } else {
+      putState(d, rederiveState(snapOf(d), row.exercise_key));
+    }
+    await store.save();
+    return { ok: true, removed: !!body.remove, redecided, reopened };
   },
 
   'GET /api/library': async (_b, params) => libraryFor(params?.get('for') ?? null),

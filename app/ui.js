@@ -7,6 +7,7 @@ import * as sess from './session.js';
 import { lineChart } from './chart.js';
 import { loadBreakdown } from './core/progression.mjs';
 import { mountFfe, viewFfeToday, viewFfePlan, viewFfeProgress } from './ffe-view.js';
+import { mountBlock, viewBlockToday, viewBlockProgress } from './block-view.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const el = (t, props = {}, kids = []) => {
@@ -108,7 +109,7 @@ async function render(force) {
     applyProgramTabs();
   }
 
-  if (state.program === 'ffe') {
+  if (state.program === 'ffe' || state.program === 'block') {
     // Re-rendering the same tab (logging a set) keeps the scroll position:
     // you are standing at a rack, and the page jumping after every set is
     // how you lose your place. Changing tabs starts at the top.
@@ -116,13 +117,19 @@ async function render(force) {
     const y = sameTab ? window.scrollY : 0;
     state._ffeTab = state.tab;
     try {
-      const fn = { today: viewFfeToday, plan: viewFfePlanTab, progress: viewFfeProgress }[state.tab] ?? viewFfeToday;
-      const node = await fn();
+      const views = state.program === 'ffe'
+        ? { today: viewFfeToday, plan: viewFfePlanTab, progress: viewFfeProgress }
+        : { today: viewBlockToday, plan: viewBlockPlanTab, progress: viewBlockProgress };
+      const node = await (views[state.tab] ?? views.today)();
       view.innerHTML = '';
       view.append(node);
       window.scrollTo(0, y);
     } catch (e) {
-      view.innerHTML = ''; view.append(errCard(e));
+      view.innerHTML = '';
+      // The block needs a start date; until it has one, Today and Progress
+      // show the start screen — which carries the switch back.
+      if (e.data?.code === 'no_block') { view.append(await viewStartBlock()); return; }
+      view.append(errCard(e));
     }
     return;
   }
@@ -213,6 +220,8 @@ async function viewStartBlock() {
       },
     }),
   ]));
+  // The switch back, right here: no block yet must never mean no way out.
+  wrap.append(programCard());
   return wrap;
 }
 
@@ -1346,9 +1355,8 @@ function equipmentPreview(e) {
 // ideas: do today's workout, read the program, see where the weights stand.
 function applyProgramTabs() {
   const tabs = $('#tabs');
-  const defs = state.program === 'ffe'
-    ? [['today', 'Today'], ['plan', 'Plan'], ['progress', 'Progress']]
-    : [['today', 'Today'], ['log', 'Log'], ['review', 'Review'], ['goals', 'Goals'], ['plan', 'Plan']];
+  // Both programs use the same three tabs.
+  const defs = [['today', 'Today'], ['plan', 'Plan'], ['progress', 'Progress']];
   if (!defs.some((d) => d[0] === state.tab)) state.tab = 'today';
   tabs.innerHTML = '';
   for (const [k, label] of defs) {
@@ -1384,9 +1392,19 @@ async function viewFfePlanTab() {
     try { state.equip = (await api('/api/settings')).equipment; } catch { /* card not offered */ }
   }
   const wrap = await viewFfePlan(state.equip ? equipmentCard([]) : null);
-  wrap.append(programCard());
-  wrap.append(programCard());
+  // Same place on both programs: the switch is the first thing on Plan.
+  wrap.prepend(programCard());
   wrap.append(await dataCard());
+  return wrap;
+}
+
+// The block's Plan tab: the existing program reference, with the program
+// switch at the TOP — it was missing entirely, which is how choosing the
+// block became a one-way door.
+async function viewBlockPlanTab() {
+  if (!state.plan) state.plan = await api('/api/plan');
+  const wrap = await viewPlan();
+  wrap.prepend(programCard());
   return wrap;
 }
 
@@ -1656,4 +1674,5 @@ async function boot() {
 }
 
 mountFfe({ el, api, toast, render, collapsible, setTopbar });
+mountBlock({ el, api, toast, render, collapsible, setTopbar, dayQuery });
 boot();

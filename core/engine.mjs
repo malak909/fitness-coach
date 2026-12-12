@@ -474,3 +474,44 @@ export function trackerText(dailyRows) {
     .map((r) => `${r.date} | ${r.exercise} | ${w(r.weight)} lb | ${r.setsXReps} | RPE ${r.rpe ?? '—'} | pain b${r.painBack}/h${r.painHip}/s${r.painShoulder}`)
     .join('\n');
 }
+
+/**
+ * Work an exercise's stored state out again from the logs, after a logged set
+ * was fixed or deleted.
+ *
+ * logSet() writes the working weight the moment a set is logged, so a typo
+ * (500 for 50) would otherwise survive its own deletion as next session's
+ * starting weight. This takes the most recent session that still holds a
+ * working set of the exercise: finished, its end-of-session decision stands;
+ * in progress, its last working set is the weight, exactly what logSet would
+ * have written. Nothing left anywhere means no stored weight, and the
+ * starting-weight suggestion takes over again.
+ */
+export function rederiveState(snap, exerciseKey) {
+  const st = snap.states.find((s) => s.exercise_key === exerciseKey);
+  const isWorking = (r) => r.exercise_key === exerciseKey && (r.kind ?? 'working') !== 'warmup';
+  const sessions = snap.sessions
+    .filter((s) => (s.sets ?? []).some(isWorking))
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id));
+  const last = sessions[sessions.length - 1];
+  const keep = { swapped_to: st?.swapped_to ?? null };
+  if (!last) {
+    return { exercise_key: exerciseKey, working_weight: null, week1_weight: null,
+      last_decision: null, last_reason: null, ...keep };
+  }
+  if (last.status === 'done') {
+    const out = endSession(snap, { date: last.date, sessionKey: last.session_key, status: 'done', notes: last.notes });
+    const decided = out.writes.states.find((s) => s.exercise_key === exerciseKey);
+    if (decided) return decided;
+  }
+  const working = last.sets.filter(isWorking);
+  const weight = working[working.length - 1].weight;
+  return {
+    exercise_key: exerciseKey,
+    working_weight: weight,
+    week1_weight: last.week === 1 ? weight : (st?.week1_weight ?? null),
+    last_decision: st?.last_decision ?? null,
+    last_reason: st?.last_reason ?? null,
+    ...keep,
+  };
+}

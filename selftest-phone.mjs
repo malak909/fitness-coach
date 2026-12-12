@@ -291,3 +291,44 @@ console.log(process.exitCode ? '\nFAILURES above (ffe).' : 'FFE checks passed to
   ok('removing every set reopens the workout', r3.reopened === true);
 }
 console.log(process.exitCode ? '\nFAILURES above (edit).' : 'Set-fixing checks passed too.');
+
+// ------------------------------------------- the 8-week block, same layout
+// The switch must work both ways, and a block set must be fixable like an
+// FFE set — including a deleted typo not surviving as the starting weight.
+{
+  await api('/api/settings', { program: 'block' }, 'POST');
+  ok('switching to the block sticks', (await api('/api/settings')).program === 'block');
+  await api('/api/settings', { program: 'ffe' }, 'POST');
+  ok('and switching back works', (await api('/api/settings')).program === 'ffe');
+
+  await api('/api/block', { startDate: '2027-01-04', startWeight: 212 }, 'POST');
+  const D = '2027-01-04'; // a Monday: Lower A
+  let day = await api(`/api/day?date=${D}`);
+  const ex = day.exercises.find((e) => e.load === 'bar');
+  const before = ex.weight;
+  await api('/api/set', { date: D, exerciseKey: ex.key, weight: 1350, reps: 8 }, 'POST');
+  day = await api(`/api/day?date=${D}`);
+  const typo = day.exercises.find((e) => e.key === ex.key);
+  ok('a block typo shows up', typo.logged[0].weight === 1350 && typo.weight === 1350);
+
+  await api('/api/set/edit', { id: typo.logged[0].id, weight: 135 }, 'POST');
+  day = await api(`/api/day?date=${D}`);
+  const fixed = day.exercises.find((e) => e.key === ex.key);
+  ok('a block set can be fixed, and the prescription follows', fixed.logged[0].weight === 135 && fixed.weight === 135,
+    `logged ${fixed.logged[0].weight}, prescribed ${fixed.weight}`);
+
+  await api('/api/set/edit', { id: fixed.logged[0].id, remove: true }, 'POST');
+  day = await api(`/api/day?date=${D}`);
+  const gone = day.exercises.find((e) => e.key === ex.key);
+  ok('deleting it leaves no trace in the starting weight', gone.logged.length === 0 && gone.weight === before,
+    `back to ${gone.weight} (was ${before})`);
+
+  // Finish with a set, then fix it: the decision follows the fix.
+  await api('/api/set', { date: D, exerciseKey: ex.key, weight: 135, reps: ex.repLow - 3 }, 'POST');
+  await api('/api/session/end', { date: D, sessionKey: day.session.key, status: 'done' }, 'POST');
+  day = await api(`/api/day?date=${D}`);
+  const id = day.exercises.find((e) => e.key === ex.key).logged[0].id;
+  const r = await api('/api/set/edit', { id, reps: ex.repHigh }, 'POST');
+  ok('fixing a finished block session re-decides it', r.redecided === true);
+}
+console.log(process.exitCode ? '\nFAILURES above (block).' : 'Block layout checks passed too.');

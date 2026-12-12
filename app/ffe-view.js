@@ -37,7 +37,7 @@ function d4(key, pair) {
 
 // ---------------------------------------------------------------- controls
 
-function stepperRow(label, value, { step = 1, min = 0, onSet }) {
+export function stepperRow(label, value, { step = 1, min = 0, onSet }) {
   const { el } = C;
   let editing = false;
   const row = el('div', { class: 'row', style: 'gap:10px;flex-wrap:nowrap;align-items:center' });
@@ -71,9 +71,8 @@ function stepperRow(label, value, { step = 1, min = 0, onSet }) {
   return row;
 }
 
-function feltPanel(key, redraw) {
+export function feltPanel(d, redraw) {
   const { el } = C;
-  const d = draft.get(key);
   const f = d.felt;
   const area = (name) => el('button', {
     class: 'chip sm' + (f.areas.has(name) ? ' sel warn' : ''),
@@ -132,7 +131,7 @@ export async function viewFfeToday() {
     return wrap;
   }
 
-  wrap.append(warmupCard(day));
+  wrap.append(warmupCard(day.warmup, day.progress.setsLogged === 0));
 
   for (const pair of day.pairs) {
     wrap.append(pairCard(day, pair));
@@ -199,13 +198,13 @@ function workoutSwitcher(day) {
 // back/hip/shoulder history. The Stoppani article has none, and this program
 // takes deadlifts and squats to failure. Ticks are per day, so tomorrow starts
 // unticked.
-function warmupCard(day) {
+export function warmupCard(warmup, open = true) {
   const { el } = C;
   const date = new Date().toISOString().slice(0, 10);
   const body = el('div');
   body.append(el('p', { class: 'small muted', style: 'margin:0 0 4px', text:
     'From your original plan, built around your back, hip and shoulder. The Stoppani program has no warm-up of its own.' }));
-  day.warmup.steps.forEach((step, i) => {
+  warmup.steps.forEach((step, i) => {
     const key = `ffe-wu:${date}:${i}`;
     const box = el('input', { type: 'checkbox' });
     box.checked = localStorage.getItem(key) === '1';
@@ -216,8 +215,7 @@ function warmupCard(day) {
     });
     body.append(row);
   });
-  const anyDone = day.progress.setsLogged > 0;
-  return C.collapsible(day.warmup.title, body, !anyDone);
+  return C.collapsible(warmup.title, body, open);
 }
 
 function pairCard(day, pair) {
@@ -309,7 +307,7 @@ function pairCard(day, pair) {
   card.append(stepperRow('1st reps', d.aReps, { step: 1, min: 0, onSet: (v) => { d.aReps = v; redraw(); } }));
   card.append(stepperRow('2nd reps', d.bReps, { step: 1, min: 0, onSet: (v) => { d.bReps = v; redraw(); } }));
 
-  if (d.felt) card.append(feltPanel(pair.key, redraw));
+  if (d.felt) card.append(feltPanel(d, redraw));
 
   card.append(el('div', { class: 'row', style: 'margin-top:9px' }, [
     el('button', {
@@ -415,7 +413,7 @@ function summaryCard(r) {
 
 // Bodyweight entry. Lives on Progress only: Tony does not want it on every
 // workout screen, but it is still the number the cut is measured by.
-async function weighInCard() {
+export async function weighInCard() {
   const { el, api, toast, render } = C;
   let rows = [];
   try {
