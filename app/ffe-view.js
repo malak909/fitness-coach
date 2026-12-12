@@ -115,7 +115,7 @@ export async function viewFfeToday() {
     if (!lastSummary) {
       wrap.append(el('div', { class: 'card' }, [
         el('h2', { text: 'Done for today' }),
-        el('p', { class: 'small muted', text: 'Today\'s workout is finished and the next-time weights are set.' }),
+        el('p', { class: 'small muted', text: 'Today\'s workout is finished and the next-time weights are set. To fix a set, tap that workout\'s number above.' }),
       ]));
     }
     const preview = el('div');
@@ -140,7 +140,14 @@ export async function viewFfeToday() {
 
   // Finish line. Only offered once something is logged — ending an empty
   // workout is a misclick, not a decision.
-  if (day.progress.setsLogged > 0 && !day.sessionDone) {
+  // Re-opened a finished workout from the switcher: no second Finish button,
+  // just say what fixing a set does.
+  if (day.thisWorkoutDone) {
+    wrap.append(el('div', { class: 'card tight' }, [
+      el('p', { class: 'small muted', style: 'margin:0', text:
+        `Workout ${day.workout} is finished. Fixing or deleting a set above recalculates its next-time weights.` }),
+    ]));
+  } else if (day.progress.setsLogged > 0 && !day.sessionDone) {
     wrap.append(el('div', { class: 'card' }, [
       el('div', { class: 'spread' }, [
         el('span', { class: 'small muted', text: `${day.progress.setsLogged} of ${day.progress.setsTotal} sets · ${day.progress.pairsDone} of ${day.progress.pairsTotal} muscles done` }),
@@ -254,9 +261,28 @@ function pairCard(day, pair) {
     text: bd ? bd.plain : (d.weight != null ? `${fmt(d.weight)} lb` : 'Pick a weight that fails at 12–15 reps'),
   }));
 
+  // Logged sets. Tap one to fix it: a mistyped weight would otherwise become
+  // next session's starting point.
   for (const s of pair.logged) {
-    card.append(el('div', { class: 'small', style: 'margin:2px 0' , text:
-      `✓ ${fmt(s.weight)} lb — ${fmt(s.aReps)} reps, then ${s.bReps != null ? fmt(s.bReps) + ' on the 2nd move' : '2nd move not logged'}${s.pain >= 4 ? ` · pain ${s.pain}/10` : ''}` }));
+    if (d.editing?.id === s.id) {
+      card.append(setEditor(day, pair, s, redraw));
+      continue;
+    }
+    card.append(el('button', {
+      class: 'logged-row',
+      style: 'display:flex;width:100%;justify-content:space-between;align-items:center;gap:8px;'
+        + 'margin:3px 0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;'
+        + 'background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;min-height:44px',
+      'aria-label': `Set ${s.setIndex ?? ''}: tap to fix or delete`,
+      onclick: () => {
+        d.editing = { id: s.id, weight: s.weight, aReps: s.aReps, bReps: s.bReps, confirmDelete: false };
+        redraw();
+      },
+    }, [
+      el('span', { class: 'small', text:
+        `✓ ${fmt(s.weight)} lb — ${fmt(s.aReps)} on the 1st, ${s.bReps != null ? fmt(s.bReps) + ' on the 2nd' : '2nd not logged'}${s.pain >= 4 ? ` · pain ${s.pain}/10` : ''}` }),
+      el('span', { class: 'small muted', style: 'flex:0 0 auto', text: 'fix ✎' }),
+    ]));
   }
 
   if (d.coach) card.append(el('p', { class: 'small', style: 'margin:6px 0 0;color:var(--accent)', text: d.coach }));
@@ -318,6 +344,51 @@ function pairCard(day, pair) {
   ]));
 
   return card;
+}
+
+// Inline editor for one logged set: same steppers as logging, plus Save,
+// Delete (two taps, so a thumb slip at the rack cannot erase a set) and Cancel.
+function setEditor(day, pair, s, redraw) {
+  const { el, api, toast, render } = C;
+  const d = draft.get(pair.key);
+  const e = d.editing;
+  const box = el('div', { style: 'border:1px solid var(--accent);border-radius:10px;padding:9px 10px;margin:4px 0' });
+  box.append(el('div', { class: 'small', style: 'font-weight:600;margin-bottom:4px', text: 'Fix this set' }));
+  if (pair.load !== 'bw') {
+    box.append(stepperRow('Weight', e.weight, { step: pair.step, min: 0, onSet: (v) => { e.weight = v; redraw(); } }));
+  }
+  box.append(stepperRow('1st reps', e.aReps, { step: 1, min: 0, onSet: (v) => { e.aReps = v; redraw(); } }));
+  box.append(stepperRow('2nd reps', e.bReps, { step: 1, min: 0, onSet: (v) => { e.bReps = v; redraw(); } }));
+
+  const send = async (body, msg) => {
+    try {
+      const r = await api('/api/ffe/set/edit', { id: s.id, ...body }, 'POST');
+      d.editing = null;
+      // The card's input row should follow the corrected numbers.
+      draft.delete(pair.key);
+      lastSummary = null;
+      toast(msg + (r.redecided ? ' Next-time weights recalculated.' : r.reopened ? ' Workout reopened.' : ''), 'ok');
+      render();
+    } catch (err) { toast(err.message, 'stop'); }
+  };
+
+  box.append(el('div', { class: 'row', style: 'margin-top:8px;gap:8px' }, [
+    el('button', {
+      class: 'btn primary', text: 'Save',
+      onclick: () => send({ weight: e.weight, aReps: e.aReps, bReps: e.bReps }, 'Set fixed.'),
+    }),
+    el('button', {
+      class: 'btn' + (e.confirmDelete ? ' warn' : ''),
+      style: e.confirmDelete ? 'border-color:var(--stop);color:var(--stop)' : '',
+      text: e.confirmDelete ? 'Tap again to delete' : 'Delete',
+      onclick: () => {
+        if (!e.confirmDelete) { e.confirmDelete = true; redraw(); return; }
+        send({ remove: true }, 'Set deleted.');
+      },
+    }),
+    el('button', { class: 'btn sm', text: 'Cancel', onclick: () => { d.editing = null; redraw(); } }),
+  ]));
+  return box;
 }
 
 function summaryCard(r) {

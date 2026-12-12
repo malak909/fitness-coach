@@ -210,6 +210,7 @@ export const q = {
         pain_back, pain_hip, pain_shoulder, form_clean, kind, notes)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ),
+  updateSetB: db.prepare(`UPDATE set_log SET weight = ?, reps = ?, reps_b = ? WHERE id = ?`),
   deleteSet: db.prepare(`DELETE FROM set_log WHERE id = ?`),
   setById: db.prepare(`SELECT * FROM set_log WHERE id = ?`),
   renumberSet: db.prepare(`UPDATE set_log SET set_index = ? WHERE id = ?`),

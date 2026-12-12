@@ -67,6 +67,7 @@ export function ffeDay(snap, dateISO = todayISO(), pick = null) {
       .filter((s) => s.exercise_key === key)
       .map((s) => ({
         id: s.id,
+        setIndex: s.set_index,
         weight: s.weight,
         aReps: s.reps,
         bReps: s.reps_b ?? null,
@@ -204,20 +205,11 @@ export function ffeLogSet(snap, input) {
     writes: {
       session: { date, week: null, session_key: ffeSessionKey(n) },
       set: row,
-      // Weight sticks immediately: mid-workout adjustments are the norm here.
-      // The previous cycle's decision text is carried through untouched, so a
-      // storage layer that overwrites rather than merges cannot erase it.
-      state: (() => {
-        const st = snap.states.find((x) => x.exercise_key === input.pairKey);
-        return {
-          exercise_key: input.pairKey,
-          working_weight: weight,
-          week1_weight: null,
-          last_decision: st?.last_decision ?? null,
-          last_reason: st?.last_reason ?? null,
-          swapped_to: null,
-        };
-      })(),
+      // No state write here, deliberately. The card prefills from today's
+      // logged sets, and the next-time weight is written when the workout is
+      // finished. If a set could move the stored weight, deleting a typo
+      // would leave the typo behind as next session's starting weight.
+      state: null,
     },
   };
 }

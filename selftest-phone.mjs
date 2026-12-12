@@ -246,3 +246,48 @@ fday = await api('/api/ffe/day?date=2026-12-22');
 ok('FFE history survives export and import', fday.workout === 2);
 
 console.log(process.exitCode ? '\nFAILURES above (ffe).' : 'FFE checks passed too.');
+
+// ------------------------------------------------- fixing a mistyped set
+// Through the built app: a wrong number must be fixable, deletable, and must
+// not survive as next session's starting weight.
+{
+  const D = '2026-12-23';
+  let day = await api(`/api/ffe/day?date=${D}&workout=5`);
+  const chest5 = day.pairs[0].key;
+
+  // Fat-fingered 500 instead of 50.
+  let r = await api('/api/ffe/set', { date: D, workout: 5, pairKey: chest5, weight: 500, aReps: 13, bReps: 6 }, 'POST');
+  day = await api(`/api/ffe/day?date=${D}&workout=5`);
+  const bad = day.pairs[0].logged[0];
+  ok('the typo is on the card', bad.weight === 500);
+
+  await api('/api/ffe/set/edit', { id: bad.id, weight: 50 }, 'POST');
+  day = await api(`/api/ffe/day?date=${D}&workout=5`);
+  ok('a logged set can be fixed', day.pairs[0].logged[0].weight === 50, `now ${day.pairs[0].logged[0].weight}`);
+  ok('and the card prefills from the fixed number', day.pairs[0].weight === 50);
+
+  // A second set, then delete it.
+  await api('/api/ffe/set', { date: D, workout: 5, pairKey: chest5, weight: 50, aReps: 99, bReps: 6 }, 'POST');
+  day = await api(`/api/ffe/day?date=${D}&workout=5`);
+  const extra = day.pairs[0].logged[1];
+  await api('/api/ffe/set/edit', { id: extra.id, remove: true }, 'POST');
+  day = await api(`/api/ffe/day?date=${D}&workout=5`);
+  ok('a logged set can be deleted', day.pairs[0].logged.length === 1);
+
+  // Finish, then discover a typo: the next-time decision must follow the fix.
+  const end = await api('/api/ffe/end', { date: D, workout: 5 }, 'POST');
+  ok('finished as HOLD on 13 reps', end.decisions.find((x) => x.muscle === 'Chest').rule === 'HOLD');
+  day = await api(`/api/ffe/day?date=${D}&workout=5`);
+  ok('a finished workout can be re-opened from the switcher', day.thisWorkoutDone === true);
+  const r2 = await api('/api/ffe/set/edit', { id: day.pairs[0].logged[0].id, aReps: 18 }, 'POST');
+  ok('fixing a finished workout re-decides it', r2.redecided === true);
+  const prog = await api('/api/export');
+  const st = prog.states.find((s) => s.exercise_key === chest5);
+  ok('and the next-time weight follows the corrected reps', st.last_decision === 'GO UP' && st.working_weight > 50,
+    `${st.last_decision} -> ${st.working_weight}`);
+
+  // Deleting the only set of a finished workout reopens it.
+  const r3 = await api('/api/ffe/set/edit', { id: day.pairs[0].logged[0].id, remove: true }, 'POST');
+  ok('removing every set reopens the workout', r3.reopened === true);
+}
+console.log(process.exitCode ? '\nFAILURES above (edit).' : 'Set-fixing checks passed too.');

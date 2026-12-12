@@ -354,10 +354,47 @@ const routes = {
     const w = writes.session;
     const session = findOrMakeSession(d, w.date, w.week ?? 1, w.session_key);
     session.sets.push({ id: d.seq++, ...writes.set, created_at: new Date().toISOString() });
-    putState(d, writes.state);
+    if (writes.state) putState(d, writes.state);
     await store.save();
     reply.sessionLogId = session.id;
     return reply;
+  },
+
+  // Fix or remove a logged set. If the workout was already finished, its
+  // next-time weights are worked out again from the corrected sets — a typo
+  // must not decide what goes on the bar next time. Removing the last set of
+  // a finished workout reopens it rather than counting a workout with nothing
+  // in it.
+  'POST /api/ffe/set/edit': async (body) => {
+    const d = await doc();
+    const id = int(body.id);
+    const session = d.sessions.find(
+      (s) => String(s.session_key).startsWith('ffe_w') && (s.sets ?? []).some((r) => r.id === id),
+    );
+    if (!session) fail('That set is not there any more.', 404);
+    const row = session.sets.find((r) => r.id === id);
+    const num = (x) => (x === '' || x == null ? null : Number(x));
+    if (body.remove) {
+      session.sets = session.sets.filter((r) => r.id !== id);
+      session.sets.filter((r) => r.exercise_key === row.exercise_key).forEach((r, i) => { r.set_index = i + 1; });
+    } else {
+      if (body.weight !== undefined) row.weight = num(body.weight);
+      if (body.aReps !== undefined) row.reps = num(body.aReps);
+      if (body.bReps !== undefined) row.reps_b = num(body.bReps);
+    }
+    let redecided = false, reopened = false;
+    if (session.status === 'done') {
+      if (session.sets.length) {
+        const out = ffeEndWorkout(snapOf(d), { date: session.date, workout: Number(session.session_key.slice(5)) });
+        for (const st of out.writes.states) putState(d, st);
+        redecided = true;
+      } else {
+        session.status = 'in_progress';
+        reopened = true;
+      }
+    }
+    await store.save();
+    return { ok: true, removed: !!body.remove, redecided, reopened };
   },
 
   'POST /api/ffe/end': async (body) => {

@@ -329,12 +329,51 @@ const routes = {
       r.pain_back, r.pain_hip, r.pain_shoulder, r.form_clean, r.kind, r.notes,
     );
     const st = writes.state;
-    q.upsertState.run(
-      block.id, st.exercise_key, st.working_weight, st.week1_weight,
-      st.last_decision, st.last_reason, st.swapped_to,
-    );
+    if (st) {
+      q.upsertState.run(
+        block.id, st.exercise_key, st.working_weight, st.week1_weight,
+        st.last_decision, st.last_reason, st.swapped_to,
+      );
+    }
     reply.sessionLogId = log.id;
     return reply;
+  },
+
+  // Same contract as the phone: fix or remove, re-decide a finished workout.
+  'POST /api/ffe/set/edit': (body) => {
+    const block = requireBlock();
+    const row = q.setById.get(int(body.id));
+    if (!row || !String(row.exercise_key).startsWith('ffe_w')) {
+      throw Object.assign(new Error('That set is not there any more.'), { status: 404 });
+    }
+    if (body.remove) {
+      q.deleteSet.run(row.id);
+      const left = q.setsFor.all(row.session_log_id).filter((s) => s.exercise_key === row.exercise_key);
+      for (const [i, s] of left.entries()) q.renumberSet.run(i + 1, s.id);
+    } else {
+      q.updateSetB.run(
+        body.weight !== undefined ? num(body.weight) : row.weight,
+        body.aReps !== undefined ? int(body.aReps) : row.reps,
+        body.bReps !== undefined ? int(body.bReps) : row.reps_b,
+        row.id,
+      );
+    }
+    const session = snapshot().sessions.find((s) => s.id === row.session_log_id);
+    let redecided = false, reopened = false;
+    if (session?.status === 'done') {
+      if (session.sets.length) {
+        const out = ffeEndWorkout(snapshot(), { date: session.date, workout: Number(session.session_key.slice(5)) });
+        for (const st of out.writes.states) {
+          q.upsertState.run(block.id, st.exercise_key, st.working_weight, st.week1_weight,
+            st.last_decision, st.last_reason, st.swapped_to);
+        }
+        redecided = true;
+      } else {
+        q.endSession.run('in_progress', null, session.id);
+        reopened = true;
+      }
+    }
+    return { ok: true, removed: !!body.remove, redecided, reopened };
   },
 
   'POST /api/ffe/end': (body) => {
