@@ -13,7 +13,8 @@
 // gate. This program has one dial — the weight that fails exercise A at 12-15
 // reps — and one rule for B: same weight, no rest, to failure.
 
-import { FFE_WORKOUTS, FFE_RULES, pairKey, nextWorkoutN } from './ffe.mjs';
+import { FFE_WORKOUTS, FFE_RULES, FFE_WHY_NOTE, pairKey, nextAfter } from './ffe.mjs';
+import { WARMUP, COOLDOWN } from './plan.mjs';
 import { loadBreakdown } from './progression.mjs';
 import { snapWeight, stepFor } from './equipment.mjs';
 import { equipOf, todayISO } from './engine.mjs';
@@ -34,20 +35,30 @@ const worstPain = (s) => Math.max(s.pain_back ?? 0, s.pain_hip ?? 0, s.pain_shou
  * Today's workout. If one is already in progress today, keep serving it —
  * otherwise serve the next workout in the 1-5 cycle.
  */
-export function ffeDay(snap, dateISO = todayISO()) {
+export function ffeDay(snap, dateISO = todayISO(), pick = null) {
   const equipment = equipOf(snap);
+  const keyN = (s) => Number(s.session_key.slice(SESSION_PREFIX.length));
   const open = snap.sessions.find(
     (s) => s.date === dateISO && isFfeSession(s) && s.status !== 'done',
   );
   const doneToday = snap.sessions.find(
     (s) => s.date === dateISO && isFfeSession(s) && s.status === 'done',
   );
-  const completed = ffeCompletedCount(snap);
-  const n = open
-    ? Number(open.session_key.slice(SESSION_PREFIX.length))
-    : nextWorkoutN(completed);
+
+  // Next in the cycle = the one after the most recently FINISHED workout, so
+  // doing workout 3 out of turn moves the cycle on to 4, as it should.
+  const finished = snap.sessions
+    .filter((s) => isFfeSession(s) && s.status === 'done')
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id));
+  const next = finished.length ? nextAfter(keyN(finished[finished.length - 1])) : 1;
+
+  // An explicit pick from the 1-5 switcher wins; otherwise whatever is in
+  // progress today; otherwise the next in the cycle.
+  const picked = Number(pick);
+  const n = picked >= 1 && picked <= 5 ? picked : open ? keyN(open) : next;
   const workout = FFE_WORKOUTS.find((w) => w.n === n);
-  const sets = open?.sets ?? [];
+  const session = snap.sessions.find((s) => s.date === dateISO && s.session_key === ffeSessionKey(n));
+  const sets = session?.sets ?? [];
 
   const pairs = workout.pairs.map((p, i) => {
     const key = pairKey(n, p.muscle);
@@ -83,6 +94,7 @@ export function ffeDay(snap, dateISO = todayISO()) {
       bName: p.b.name,
       load: p.load,
       caution: p.caution ?? null,
+      why: p.why ?? null,
       weight,
       breakdown,
       step: stepFor(ex, equipment),
@@ -98,9 +110,17 @@ export function ffeDay(snap, dateISO = todayISO()) {
   const doneSets = pairs.reduce((a, p) => a + p.logged.length, 0);
   return {
     workout: n,
+    next,
     cycle: `Workout ${n} of 5`,
     rules: FFE_RULES,
-    sessionDone: !!doneToday && !open,
+    whyNote: FFE_WHY_NOTE,
+    // The program itself has no warm-up; this is the one from Tony's original
+    // plan, built around his back, hip and shoulder history.
+    warmup: WARMUP,
+    cooldown: COOLDOWN,
+    // "Done for today" only when he has not deliberately opened a workout.
+    sessionDone: !(picked >= 1 && picked <= 5) && !!doneToday && !open,
+    thisWorkoutDone: session?.status === 'done',
     pairs,
     progress: {
       pairsDone: pairs.filter((p) => p.setsRemaining === 0).length,

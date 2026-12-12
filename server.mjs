@@ -315,7 +315,7 @@ const routes = {
 
   'GET /api/ffe/plan': () => ({ rules: FFE_RULES, workouts: FFE_WORKOUTS }),
 
-  'GET /api/ffe/day': (_b, url) => ffeDay(snapshot(), url.searchParams.get('date') || todayISO()),
+  'GET /api/ffe/day': (_b, url) => ffeDay(snapshot(), url.searchParams.get('date') || todayISO(), url.searchParams.get('workout')),
 
   'POST /api/ffe/set': (body) => {
     const block = requireBlock();

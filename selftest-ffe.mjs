@@ -133,5 +133,26 @@ ok('a ten-pound stack makes the step ten', backPair.step === 10, `step ${backPai
 const rUp = ffeLogSet(snap, { date: '2026-12-20', workout: 1, pairKey: back, weight: 100, aReps: 18, bReps: 9 });
 ok('too-light now jumps a whole pin', rUp.reply.reply.includes('110'), rUp.reply.reply);
 
+// ---------------------------------------- why the drop, warm-up, any workout
+ok('every one of the 50 pairs explains its drop',
+  FFE_WORKOUTS.every((w) => w.pairs.every((p) => typeof p.why === 'string' && p.why.length > 30)));
+let dw = ffeDay(snap, '2026-12-20');
+ok('the card carries the why', dw.pairs[0].why?.includes('grip'), dw.pairs[0].why?.slice(0, 50));
+ok('the day carries the warm-up from the original plan', dw.warmup?.steps?.length === 5, dw.warmup?.title);
+ok('and the cooldown', !!dw.cooldown?.text);
+
+const pick3 = ffeDay(snap, '2026-12-20', 3);
+ok('any workout can be opened', pick3.workout === 3, pick3.cycle);
+ok('opening one out of turn does not change what is next', pick3.next === dw.next, `next ${pick3.next}`);
+const bogus = ffeDay(snap, '2026-12-20', 9);
+ok('a nonsense pick falls back to the cycle', bogus.workout === dw.workout);
+
+// Finish workout 3 out of turn: the cycle continues from 3, not from the count.
+const k3 = pairKey(3, 'Chest');
+persist(ffeLogSet(snap, { date: '2026-12-20', workout: 3, pairKey: k3, weight: 40, aReps: 13, bReps: 6 }).writes);
+endPersist('2026-12-20', 3, ffeEndWorkout(snap, { date: '2026-12-20', workout: 3 }));
+const after3 = ffeDay(snap, '2026-12-21');
+ok('after finishing workout 3, workout 4 is next', after3.workout === 4 && after3.next === 4, after3.cycle);
+
 console.log(`\nffe: ${pass}/${pass + fail} pass`);
 if (fail) process.exit(1);

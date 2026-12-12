@@ -16,6 +16,7 @@ export function mountFfe(ctx) { C = ctx; }
 // logging one set does not wipe what you were about to type into the next.
 const draft = new Map();
 let lastSummary = null; // decisions card after "Finish workout"
+let picked = null;      // workout chosen on the 1-5 switcher; null = next in the cycle
 
 const fmt = (n) => (n == null ? '—' : Number.isInteger(n) ? String(n) : String(Math.round(n * 10) / 10));
 
@@ -97,9 +98,11 @@ function feltPanel(key, redraw) {
 
 export async function viewFfeToday() {
   const { el, api, toast, render, setTopbar } = C;
-  const day = await api('/api/ffe/day');
+  const day = await api(picked ? `/api/ffe/day?workout=${picked}` : '/api/ffe/day');
   setTopbar(day.cycle, 'full body · 12–15 reps, then the drop move to failure');
   const wrap = el('div');
+
+  wrap.append(workoutSwitcher(day));
 
   if (lastSummary) {
     wrap.append(summaryCard(lastSummary));
@@ -126,9 +129,10 @@ export async function viewFfeToday() {
       ]));
     }
     wrap.append(C.collapsible(`Up next: workout ${day.workout}`, preview));
-    wrap.append(await weighInCard());
     return wrap;
   }
+
+  wrap.append(warmupCard(day));
 
   for (const pair of day.pairs) {
     wrap.append(pairCard(day, pair));
@@ -148,6 +152,7 @@ export async function viewFfeToday() {
               const r = await api('/api/ffe/end', { workout: day.workout }, 'POST');
               lastSummary = r;
               draft.clear();
+              picked = null; // back to the cycle: the next workout is up
               toast('Workout saved. Next-time weights are set.', 'ok');
               render();
             } catch (e) { toast(e.message, 'stop'); ev.target.disabled = false; }
@@ -157,8 +162,55 @@ export async function viewFfeToday() {
     ]));
   }
 
-  wrap.append(await weighInCard());
+  wrap.append(C.collapsible(day.cooldown.title, el('p', { class: 'small', text: day.cooldown.text })));
   return wrap;
+}
+
+// Open any of the five workouts. The cycle still decides what is "next"; this
+// is for the day the gym is busy, or you want to see what is coming.
+function workoutSwitcher(day) {
+  const { el, render } = C;
+  return el('div', { class: 'card tight' }, [
+    el('div', { class: 'spread' }, [
+      el('span', { class: 'small', style: 'font-weight:600', text: 'Workout' }),
+      el('div', { class: 'chips' }, [1, 2, 3, 4, 5].map((n) => el('button', {
+        class: 'chip sm' + (n === day.workout ? ' sel' : ''),
+        text: n === day.next ? `${n} ·next` : String(n),
+        'aria-label': n === day.next ? `Workout ${n}, next in the cycle` : `Workout ${n}`,
+        onclick: () => {
+          if (n === day.workout) return;
+          picked = n === day.next ? null : n;
+          lastSummary = null;
+          render();
+        },
+      }))),
+    ]),
+  ]);
+}
+
+// The 10-minute warm-up from the original plan, which was written for a
+// back/hip/shoulder history. The Stoppani article has none, and this program
+// takes deadlifts and squats to failure. Ticks are per day, so tomorrow starts
+// unticked.
+function warmupCard(day) {
+  const { el } = C;
+  const date = new Date().toISOString().slice(0, 10);
+  const body = el('div');
+  body.append(el('p', { class: 'small muted', style: 'margin:0 0 4px', text:
+    'From your original plan, built around your back, hip and shoulder. The Stoppani program has no warm-up of its own.' }));
+  day.warmup.steps.forEach((step, i) => {
+    const key = `ffe-wu:${date}:${i}`;
+    const box = el('input', { type: 'checkbox' });
+    box.checked = localStorage.getItem(key) === '1';
+    const row = el('label', { class: 'check' + (box.checked ? ' on' : '') }, [box, el('span', { text: step })]);
+    box.addEventListener('change', () => {
+      localStorage.setItem(key, box.checked ? '1' : '0');
+      row.classList.toggle('on', box.checked);
+    });
+    body.append(row);
+  });
+  const anyDone = day.progress.setsLogged > 0;
+  return C.collapsible(day.warmup.title, body, !anyDone);
 }
 
 function pairCard(day, pair) {
@@ -179,6 +231,11 @@ function pairCard(day, pair) {
 
   card.append(el('div', { style: 'font-size:14.5px;font-weight:600;margin-top:4px', text: pair.aName }));
   card.append(el('div', { class: 'small muted', text: `then ${pair.bName} — same weight, no rest, to failure` }));
+  if (pair.why) {
+    card.append(el('div', { class: 'small', style: 'margin-top:4px;padding:6px 9px;border-left:3px solid var(--accent);background:var(--panel-2, rgba(127,127,127,.08));border-radius:4px' }, [
+      el('strong', { text: 'Why the drop: ' }), pair.why,
+    ]));
+  }
   if (pair.caution) card.append(el('div', { class: 'small warn-text', style: 'margin-top:3px', text: pair.caution }));
 
   // What to put on the bar, in gym-floor words. This is the whole point.
@@ -278,7 +335,8 @@ function summaryCard(r) {
   return card;
 }
 
-// A weigh-in line on the days one is due (none in the last seven days).
+// Bodyweight entry. Lives on Progress only: Tony does not want it on every
+// workout screen, but it is still the number the cut is measured by.
 async function weighInCard() {
   const { el, api, toast, render } = C;
   let rows = [];
@@ -287,14 +345,13 @@ async function weighInCard() {
   } catch { /* no block yet — still offer the weigh-in; saving creates one */ }
   const last = rows.filter((r) => r.bodyweight != null).at(-1);
   const daysSince = last ? Math.floor((Date.now() - new Date(last.date)) / 86400000) : Infinity;
-  if (daysSince < 7) return C.el('div');
 
   let weight = last?.bodyweight ?? null;
   const card = el('div', { class: 'card tight' });
   const build = () => {
     card.innerHTML = '';
     card.append(el('div', { class: 'spread' }, [
-      el('span', { style: 'font-size:14.5px;font-weight:600', text: last ? `Weigh-in due — last was ${fmt(last.bodyweight)} lb` : 'First weigh-in' }),
+      el('span', { style: 'font-size:14.5px;font-weight:600', text: last ? `Log bodyweight — last was ${fmt(last.bodyweight)} lb${daysSince === 0 ? ' today' : ` ${daysSince} day${daysSince === 1 ? '' : 's'} ago`}` : 'Log bodyweight' }),
       el('div', { class: 'row', style: 'flex-wrap:nowrap;gap:8px' }, [
         el('input', {
           class: 'num-input', type: 'number', inputmode: 'decimal', placeholder: 'lb',
@@ -348,6 +405,10 @@ export async function viewFfePlan(equipmentCard) {
     el('p', { class: 'small muted', style: 'margin-top:8px', text:
       'Five full-body workouts, meant for consecutive days. The article does not say what to do on '
       + 'days six and seven, so this app simply serves the next workout in the cycle whenever you show up.' }),
+    el('p', { class: 'small muted', text:
+      'Why the drop, on each pair: the article gives the principle — the second move is an easier, stronger '
+      + 'position of the same movement, so the same weight keeps going — and two examples. The line on each pair '
+      + 'applies that principle; they are coaching notes, not Jim\'s own words.' }),
     el('p', { class: 'small muted', text: p.rules.source }),
   ]));
 
@@ -361,6 +422,7 @@ export async function viewFfePlan(equipmentCard) {
         ]),
         el('div', { class: 'small', text: pr.a.name }),
         el('div', { class: 'small muted', text: `then ${pr.b.name}` }),
+        pr.why ? el('div', { class: 'small', style: 'margin-top:3px', text: 'Why the drop: ' + pr.why }) : null,
       ]));
     }
     body.append(el('p', { class: 'small muted', style: 'margin:6px 0 0', text:
@@ -422,6 +484,8 @@ export async function viewFfeProgress() {
     }
     if (any) wrap.append(collapsible(`Workout ${w.n} weights`, body, today));
   }
+
+  wrap.append(await weighInCard());
 
   // Bodyweight, plainly.
   const weights = checkins.filter((c) => c.bodyweight != null);

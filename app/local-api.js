@@ -346,7 +346,7 @@ const routes = {
   'GET /api/ffe/plan': () => ({ rules: FFE_RULES, workouts: FFE_WORKOUTS }),
 
   'GET /api/ffe/day': async (_b, params) =>
-    ffeDay(snapOf(await doc()), params?.get('date') || todayISO()),
+    ffeDay(snapOf(await doc()), params?.get('date') || todayISO(), params?.get('workout')),
 
   'POST /api/ffe/set': async (body) => {
     const d = await doc();

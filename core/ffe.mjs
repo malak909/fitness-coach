@@ -155,3 +155,94 @@ export function pairByKey(key) {
 export function nextWorkoutN(completedCount) {
   return (Math.max(0, completedCount) % 5) + 1;
 }
+
+// ------------------------------------------------------------- why the drop
+//
+// The article gives the principle and two examples: B is "a more
+// biomechanically advantageous position" of the same movement, so the muscle
+// keeps working at the same weight after A has failed (rope pressdown to a
+// straight bar lets the shoulders and chest assist; lateral raises to upright
+// rows with the same dumbbells). It does not explain each pairing. The lines
+// below are that principle applied to every pair, written for reading between
+// sets — the coaching rationale, not Jim's own words.
+
+const CALVES_WHY = 'Turning your toes in or out shifts the load to one side of the calf. '
+  + 'Pointing them straight spreads it across the whole muscle, so the same weight keeps moving.';
+const FOREARM_SUPPORTED_WHY = 'Standing or behind your back, the wrist works with no support through a short, awkward range. '
+  + 'Resting your forearms steadies the weight and gives full range, so you can keep curling.';
+
+const WHY = {
+  // Workout 1
+  '1_Chest': 'Reverse grip puts the upper chest to work with your triceps at a disadvantage. '
+    + 'A normal grip lets your front delts and triceps help, so the same dumbbells go up again.',
+  '1_Back': 'Overhand leaves the lats doing most of the pull. Underhand brings your biceps in as a strong helper, so the lats keep working after the overhand grip gives out.',
+  '1_Legs': 'The Romanian deadlift keeps your knees nearly straight so the hamstrings do the work. '
+    + 'The deadlift lets the knees bend and the quads and glutes join in.',
+  '1_Shoulders': 'The Arnold press rotates through a longer path that keeps the front delts loaded. '
+    + 'A straight press is shorter and stronger.',
+  '1_Traps': 'Behind your back is the harder, shorter shrug. With the bar in front you get better leverage and can keep shrugging.',
+  '1_Calves': CALVES_WHY,
+  '1_Triceps': 'The rope makes the triceps work alone. The straight bar lets your shoulders and chest assist — this is the article\'s own example.',
+  '1_Biceps': 'Palms down puts the biceps at a weak angle, so the forearms and brachialis carry it. Turning palms up lets the biceps pull at full strength.',
+  '1_Forearms': FOREARM_SUPPORTED_WHY,
+  '1_Abs': 'The reverse crunch lifts your legs with the lower abs. The regular crunch moves only your upper body, which is easier.',
+  // Workout 2
+  '2_Chest': 'The low pulley works the upper chest at its weakest angle. The high pulley pulls down and across, where the chest is strongest.',
+  '2_Back': 'The rope lets your hands travel past your hips for a longer, harder lat squeeze. The straight bar stops shorter, so the same stack is easier.',
+  '2_Legs': 'The front squat keeps you upright and puts the load on the quads. The back squat lets your hips and glutes share it, so you are stronger.',
+  '2_Shoulders': 'Rear delts are the smallest part of the shoulder. The lateral raise hands the work to the bigger side delts.',
+  '2_Traps': 'Leaning forward makes the middle traps work at a weak angle. Standing up for the behind-the-back shrug lets the stronger upper traps take over.',
+  '2_Calves': CALVES_WHY,
+  '2_Triceps': 'The kickback is hardest with your arm locked out parallel to the floor. Lying extensions put the triceps in a stronger, stretched position.',
+  '2_Biceps': 'The incline stretches the biceps and stops any swing. Standing gives a shorter, stronger curl.',
+  '2_Forearms': FOREARM_SUPPORTED_WHY,
+  '2_Abs': 'Hanging, you also hold your bodyweight and fight the swing. Lying on the floor takes grip and balance out of it.',
+  // Workout 3
+  '3_Chest': 'Flyes keep your arms long, the weakest lever for the chest. A press bends the elbows and lets the triceps help.',
+  '3_Back': 'Standing, you have to brace your whole body to pull. Sitting locks you in so the lats can keep going.',
+  '3_Legs': 'Step-ups load one leg at a time and need balance. The box squat uses both legs together.',
+  '3_Shoulders': 'The upright row makes the side delts work alone. Pressing overhead brings in the front delts and triceps.',
+  '3_Traps': 'The straight-arm pushdown works the lower traps by pulling your shoulders down. The shrug flips to the upper traps, which are far stronger.',
+  '3_Calves': CALVES_WHY,
+  '3_Triceps': 'The pressdown tires the outer heads. Going overhead stretches the long head, where it is strongest, so it still has work left.',
+  '3_Biceps': 'The concentration curl locks your arm and takes away every bit of help. The behind-the-back curl stretches the biceps where they are strongest.',
+  '3_Forearms': FOREARM_SUPPORTED_WHY,
+  '3_Abs': 'The decline makes you lift against more of your body. Flat is easier, so you keep going.',
+  // Workout 4
+  '4_Chest': 'Incline flyes target the upper chest, the weaker part. Flat flyes use the whole chest.',
+  '4_Back': 'Chest on the bench takes your legs and lower back out of the pull. The standard row lets you brace and use more of your body.',
+  '4_Legs': 'Lunges hit one leg at a time and need balance. The Romanian deadlift uses both legs at once.',
+  '4_Shoulders': 'Lateral raises isolate the side delts with long arms. The upright row bends the elbows and brings in the traps — the article\'s own second example.',
+  '4_Traps': 'The behind-the-back row works the upper traps at an awkward angle. Lying face-down on the incline supports your chest so you can keep shrugging.',
+  '4_Calves': CALVES_WHY,
+  '4_Triceps': 'Extensions make the triceps work alone. The close-grip bench lets your chest and shoulders press with them.',
+  '4_Biceps': 'Hammer curls lean on the brachialis and forearm. Alternating curls turn the palm up for the biceps, and each arm rests while the other works.',
+  '4_Forearms': FOREARM_SUPPORTED_WHY,
+  '4_Abs': 'Holding the weight overhead makes your body a long lever. Pulling it to your chest shortens it, so the same plate is easier.',
+  // Workout 5
+  '5_Chest': 'Reverse grip hits the upper chest with your triceps at a disadvantage. A normal grip lets the whole chest, shoulders and triceps press together.',
+  '5_Back': 'A wide overhand grip works the upper back. Underhand brings in the biceps and lats for a stronger pull.',
+  '5_Legs': 'The hack squat, bar behind your legs, is mostly quads. The deadlift adds your hips and back, so the same bar moves again.',
+  '5_Shoulders': 'Bent over, the small rear delts do the work. Standing up hands it to the bigger side delts.',
+  '5_Traps': 'Behind your back is the shorter, harder shrug. At your sides you can shrug higher with better leverage.',
+  '5_Calves': CALVES_WHY,
+  '5_Triceps': 'An underhand grip makes the triceps work at a weak angle. A normal overhand grip is stronger.',
+  '5_Biceps': 'Face-down on the incline, your arms hang in front and the biceps work short. Flipping onto your back stretches them, where they are stronger.',
+  '5_Forearms': FOREARM_SUPPORTED_WHY,
+  '5_Abs': 'Pushing your hips straight up is the hardest way to move your lower body. The reverse crunch curls your knees in, which is easier.',
+};
+
+for (const w of FFE_WORKOUTS) {
+  for (const p of w.pairs) p.why = WHY[`${w.n}_${p.muscle}`] ?? null;
+}
+
+export const FFE_WHY_NOTE =
+  'The article gives the principle — the second move is an easier, stronger position of the same movement, '
+  + 'so the same weight keeps going — and two examples. The "why the drop" lines apply that principle to each pair; '
+  + 'they are coaching notes, not Jim\'s own words.';
+
+// After the most recent finished workout, the next in the 1-5 cycle. Works
+// when workouts are done out of order, which the picker on Today allows.
+export function nextAfter(lastN) {
+  return lastN >= 1 && lastN <= 5 ? (lastN % 5) + 1 : 1;
+}
