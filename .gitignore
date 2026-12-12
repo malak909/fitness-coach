@@ -18,3 +18,16 @@ fitness-coach-*.json
 node_modules/
 .DS_Store
 Thumbs.db
+
+# Android build output and machine-specific SDK path
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/app/src/main/assets/web/
+android/app/src/main/res/mipmap-*/
+# Downloaded Gradle distribution
+.tools/
+
+# Built APK (produced by build-apk.cmd)
+*.apk

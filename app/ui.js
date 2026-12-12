@@ -1134,8 +1134,16 @@ async function exportBackup() {
     const data = await api('/api/export');
     const text = JSON.stringify(data, null, 2);
     const name = `fitness-coach-${todayISO()}.json`;
-    const blob = new Blob([text], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
+
+    // A WebView ignores <a download> on a blob: URL, so inside the shell the save
+    // goes through the native bridge instead. Without this, export would appear
+    // to work and write nothing — and export is the only backup of the logs.
+    if (window.AndroidShell?.saveText) {
+      window.AndroidShell.saveText(name, 'application/json', text);
+      return; // the shell raises its own toast once the file is written
+    }
+
+    const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
     const a = el('a', { href: url, download: name });
     document.body.append(a);
     a.click();
@@ -1210,12 +1218,20 @@ function markConnection() {
 window.addEventListener('online', markConnection);
 window.addEventListener('offline', markConnection);
 
+// True when the page is running inside the Android shell, which passes ?shell=android.
+const IN_SHELL = new URLSearchParams(location.search).get('shell') === 'android';
+
 async function boot() {
   markConnection();
+  if (IN_SHELL) document.body.classList.add('shell');
   if (isLocal) {
     // Ask once, quietly, so Android does not evict the only copy of the logs.
     requestPersist();
-    if ('serviceWorker' in navigator && window.isSecureContext) {
+    // In the native shell every asset is already on the device, served by
+    // WebViewAssetLoader. A service worker there would only add a layer that can
+    // intercept those same requests. It is what makes the *web* build work
+    // offline; the shell does not need it.
+    if (!IN_SHELL && 'serviceWorker' in navigator && window.isSecureContext) {
       navigator.serviceWorker.register('sw.js').catch(() => { /* not fatal */ });
     }
   }

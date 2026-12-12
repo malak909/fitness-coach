@@ -5,16 +5,19 @@ runs the parts a document can only describe: it does the plate math, applies the
 progression rules and names which one fired, gates the return-to-run progression on
 next-morning pain, and scores the seven week-8 goals from your logs.
 
-Two builds, one source of truth. No npm packages anywhere.
+Three builds, one source of truth. No npm packages anywhere.
 
-| | Phone app (`dist/`) | PC app (`public/`) |
-| --- | --- | --- |
-| Runs | entirely in the browser | browser + `server.mjs` |
-| Storage | IndexedDB, on the phone | SQLite in `data/coach.db` |
-| Offline | yes, completely | needs the PC running |
-| Install | home-screen app | a browser tab |
+| | Android app (`android/`) | Web app (`dist/`) | PC app (`public/`) |
+| --- | --- | --- | --- |
+| Runs | native APK | browser | browser + `server.mjs` |
+| Storage | IndexedDB in the app | IndexedDB in the browser | SQLite in `data/coach.db` |
+| Offline | always — no network code at all | after first install | needs the PC running |
+| Install | sideloaded APK | home-screen PWA | a browser tab |
+| Updates | rebuild and reinstall | automatic on push | automatic |
 
-Both import the same `core/` modules, so the training logic cannot drift between them.
+All three import the same `core/` modules, so the training logic cannot drift
+between them. The Android app is a native shell around the very same `dist/`
+build, not a reimplementation.
 
 ## Put it on your phone
 
@@ -46,6 +49,39 @@ A few things worth knowing about that repo:
 The logs live in that phone's browser storage and nowhere else. The app asks Android to
 protect them from eviction, but **Plan → Your data → Export backup** is the real
 safety net. Do it at the end of each week. Import on a new phone restores everything.
+
+## The Android app
+
+```
+build-apk.cmd      produces FitnessCoach.apk in this folder
+install-apk.cmd    pushes it to a phone plugged in with USB debugging on
+```
+
+Or copy `FitnessCoach.apk` to the phone and tap it (you'll have to allow
+installing from that file manager once).
+
+It is a native shell: a `WebView` loading the bundled `dist/` through
+`WebViewAssetLoader`. That detail matters — the page is served from
+`https://appassets.androidplatform.net`, a **secure origin**, instead of
+`file://`, where browsers block IndexedDB outright. That is what lets the app
+keep its logs while running entirely from inside the APK.
+
+Consequences worth knowing:
+
+- **It has no `INTERNET` permission.** Not "doesn't use the network" — it
+  cannot. Every asset ships in the APK and the logs never leave the phone.
+- **Export goes through a native bridge.** A WebView ignores `<a download>` on a
+  `blob:` URL, so the backup would have silently written nothing. The shell
+  exposes one method, `AndroidShell.saveText`, which writes to Downloads via
+  MediaStore. Import needs `onShowFileChooser` for the same reason.
+- **It is signed with the debug key**, which is fine for sideloading. A Play
+  Store upload would need a real keystore.
+- **No auto-update.** The web app redeploys itself on push; a new APK has to be
+  built and reinstalled.
+
+Build requirements: Android Studio (for its bundled JDK and the SDK), SDK
+platform 37 and build-tools 36. Verified on AGP 9.5.3 / Gradle 9.9.4 / JDK 25.
+The first build downloads Gradle and the Android plugin.
 
 ## Use it on the PC
 

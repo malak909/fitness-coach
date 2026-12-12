@@ -6,10 +6,11 @@
 // Both import the same core/ modules, so the training logic can never drift
 // between them. Run: node build.mjs
 
-import { mkdirSync, copyFileSync, writeFileSync, rmSync, existsSync, readdirSync } from 'node:fs';
+import { mkdirSync, copyFileSync, writeFileSync, rmSync, existsSync, readdirSync, cpSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { barbellIcon, ICON_SVG } from './icons.mjs';
+import { writeAndroidIcons } from './android-icons.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const APP = join(here, 'app');
@@ -60,6 +61,24 @@ writeFileSync(
   '', // GitHub Pages: serve files starting with _ and skip Jekyll
 );
 log(`dist/   phone app — offline PWA, ${nCore} core modules, IndexedDB storage`);
+
+// ------------------------------------------------- android assets (the shell)
+
+// The native shell serves this same build out of the APK, so the Android copy is
+// generated here rather than maintained separately.
+const ANDROID_WEB = join(here, 'android', 'app', 'src', 'main', 'assets', 'web');
+if (existsSync(join(here, 'android'))) {
+  fresh(ANDROID_WEB);
+  cpSync(DIST, ANDROID_WEB, { recursive: true });
+  // sw.js and the manifest are for the browser install path; the shell does not
+  // register a service worker and the launcher icon comes from res/.
+  for (const f of ['sw.js', 'manifest.webmanifest', '.nojekyll']) {
+    const p = join(ANDROID_WEB, f);
+    if (existsSync(p)) rmSync(p);
+  }
+  const icons = writeAndroidIcons();
+  log(`android/ shell assets — dist/ bundled into the APK, ${icons} launcher icons`);
+}
 
 // ---------------------------------------------------------------- public (PC)
 

@@ -64,11 +64,15 @@ const hex = (h) => [
  */
 export function barbellIcon(size, { bg = '#0f1115', fg = '#4f9cf9', inset = 0 } = {}) {
   const rgba = new Uint8Array(size * size * 4);
-  const [br, bg_, bb] = hex(bg);
   const [fr, fg_, fb] = hex(fg);
 
-  for (let i = 0; i < size * size; i++) {
-    rgba[i * 4] = br; rgba[i * 4 + 1] = bg_; rgba[i * 4 + 2] = bb; rgba[i * 4 + 3] = 255;
+  // bg: null leaves it transparent — an Android adaptive icon draws its
+  // foreground over a separately declared background layer.
+  if (bg !== null) {
+    const [br, bg_, bb] = hex(bg);
+    for (let i = 0; i < size * size; i++) {
+      rgba[i * 4] = br; rgba[i * 4 + 1] = bg_; rgba[i * 4 + 2] = bb; rgba[i * 4 + 3] = 255;
+    }
   }
 
   const put = (x, y) => {

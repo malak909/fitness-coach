@@ -219,3 +219,14 @@ pre {
   color: var(--warn); border: 1px solid var(--warn); border-radius: 999px; padding: 1px 6px;
 }
 body.offline #topbar { border-bottom-color: var(--warn); }
+
+/* ---- native Android shell ---- */
+/* The shell has no network dependency at all, so connection state is noise. */
+body.shell #tb-net { display: none; }
+/* The activity already pads for the status bar and the keyboard, so the page
+   must not add the same insets a second time. */
+body.shell #topbar { padding-top: 10px; }
+body.shell { padding-bottom: 68px; }
+body.shell #tabs { padding-bottom: 0; }
+body.shell .installbar { bottom: 76px; }
+body.shell .toast { bottom: 80px; }
