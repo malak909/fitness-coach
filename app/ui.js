@@ -5,6 +5,7 @@
 import { api, isLocal } from './api.js';
 import * as sess from './session.js';
 import { lineChart } from './chart.js';
+import { loadBreakdown } from './core/progression.mjs';
 
 const $ = (s, r = document) => r.querySelector(s);
 const el = (t, props = {}, kids = []) => {
@@ -31,7 +32,12 @@ function toast(msg, kind = '') {
   toastTimer = setTimeout(() => { t.hidden = true; }, kind === 'stop' ? 9000 : 4200);
 }
 
-const state = { tab: 'today', plan: null, day: null, draft: {}, logTab: 'cardio', progressField: 'weight' };
+const state = {
+  tab: 'today', plan: null, day: null, draft: {}, logTab: 'cardio', progressField: 'weight',
+  // The gym profile, loaded once when the plan tab is first opened. equipDirty
+  // keeps the card open and the Save button live across re-renders.
+  equip: null, equipDirty: false,
+};
 const todayISO = () => new Date().toLocaleDateString('en-CA');
 
 // An explicit date to work on, for the session you forgot to log on the day.
@@ -1125,10 +1131,203 @@ function painStat(label, v) {
 
 // ------------------------------------------------------------ PLAN
 
+// ------------------------------------------------------------------ equipment
+// What your gym actually has. Every loading call reads this, so a wrong entry is
+// not cosmetic: an unweighed trap bar makes every pull lighter than the number
+// says, and the strength scores at the end of the block inherit the error
+// silently.
+//
+// Built for standing at the rack with one hand free: steppers and chips, no
+// typing, and every number spelled out as the thing you physically do.
+
+const PLATE_SIZES = [45, 35, 25, 10, 5, 2.5];
+const fmtLb = (n) => (Number.isInteger(n) ? String(n) : String(Math.round(n * 10) / 10));
+
+/** A labelled +/- stepper. Returns the row; `onChange` gets the new value. */
+function stepRow(label, value, { min, max, step, unit = 'lb', hint, onChange }) {
+  const clamp = (v) => Math.min(max, Math.max(min, v));
+  return el('div', { class: 'field' }, [
+    el('div', { class: 'spread', style: 'gap:10px' }, [
+      // The label shrinks; the controls never do. A wrapped stepper puts the
+      // "+" on its own line, which is the one thing this screen cannot afford.
+      el('span', { style: 'font-size:14.5px;font-weight:600;flex:1;min-width:0', text: label }),
+      el('div', { class: 'row', style: 'gap:10px;flex:0 0 auto;flex-wrap:nowrap' }, [
+        el('button', {
+          class: 'step-btn', text: '−', 'aria-label': `Less ${label}`,
+          onclick: () => onChange(clamp(value - step)),
+        }),
+        el('strong', { style: 'min-width:66px;text-align:center;font-size:17px', text: `${fmtLb(value)} ${unit}` }),
+        el('button', {
+          class: 'step-btn', text: '+', 'aria-label': `More ${label}`,
+          onclick: () => onChange(clamp(value + step)),
+        }),
+      ]),
+    ]),
+    hint ? el('p', { class: 'small muted', style: 'margin:4px 0 0', text: hint }) : null,
+  ]);
+}
+
+/** A row of mutually exclusive chips. */
+function chipRow(label, options, selected, onPick, hint) {
+  return el('div', { class: 'field' }, [
+    el('div', { style: 'font-size:14.5px;font-weight:600;margin-bottom:6px', text: label }),
+    el('div', { class: 'chips' }, options.map((o) => el('button', {
+      class: 'chip sm' + (o.value === selected ? ' sel' : ''),
+      text: o.label,
+      onclick: () => onPick(o.value),
+    }))),
+    hint ? el('p', { class: 'small muted', style: 'margin:5px 0 0', text: hint }) : null,
+  ]);
+}
+
+function equipmentCard(p) {
+  const e = state.equip;
+  const redraw = () => { state.equipDirty = true; render(); };
+
+  const body = el('div');
+
+  body.append(el('p', { class: 'small muted', style: 'margin-top:0' , text:
+    'Everything below changes what the app tells you to load. Defaults are a '
+    + 'generic gym — correct anything that is wrong and the calls follow.' }));
+
+  // --- bars
+  body.append(stepRow('Straight bar', e.bars.straight, {
+    min: 15, max: 75, step: 5, onChange: (v) => { e.bars.straight = v; redraw(); },
+  }));
+  body.append(stepRow('Trap bar', e.bars.trap, {
+    min: 35, max: 75, step: 5,
+    hint: 'Hex bars run 45 to 60 lb and are almost never stamped. Weigh it once, '
+      + 'or stand on a scale holding it — until then every trap bar pull is off by the difference.',
+    onChange: (v) => { e.bars.trap = v; redraw(); },
+  }));
+
+  // --- plates. Which pairs exist decides the smallest change you can make.
+  const smallest = e.plates.length ? Math.min(...e.plates) : 2.5;
+  body.append(el('div', { class: 'field' }, [
+    el('div', { style: 'font-size:14.5px;font-weight:600;margin-bottom:6px', text: 'Plates on the tree' }),
+    el('div', { class: 'chips', style: 'flex-wrap:wrap' }, PLATE_SIZES.map((w) => el('button', {
+      class: 'chip sm' + (e.plates.includes(w) ? ' sel' : ''),
+      text: fmtLb(w),
+      onclick: () => {
+        e.plates = e.plates.includes(w) ? e.plates.filter((x) => x !== w) : [...e.plates, w].sort((a, b) => b - a);
+        if (!e.plates.length) e.plates = [45];
+        redraw();
+      },
+    }))),
+    el('p', { class: 'small muted', style: 'margin:5px 0 0', text:
+      `Smallest pair is ${fmtLb(smallest)} lb, so the smallest change you can make on a bar `
+      + `is ${fmtLb(smallest * 2)} lb — one on each side.` }),
+  ]));
+
+  // --- dumbbells
+  body.append(stepRow('Heaviest dumbbells', e.dumbbells.max, {
+    min: 20, max: 200, step: 5,
+    hint: 'Above this the app stops prescribing a dumbbell that is not on the rack, '
+      + 'and tells you to add reps or swap instead.',
+    onChange: (v) => { e.dumbbells.max = v; redraw(); },
+  }));
+  body.append(chipRow('Dumbbells go up in', [
+    { label: '5 lb', value: 5 }, { label: '10 lb', value: 10 }, { label: '2.5 lb', value: 2.5 },
+  ], e.dumbbells.step, (v) => { e.dumbbells.step = v; redraw(); }));
+
+  // --- stacks
+  body.append(chipRow('Pin stacks move in', [
+    { label: '5 lb', value: 5 }, { label: '10 lb', value: 10 }, { label: '15 lb', value: 15 },
+  ], e.machineStep, (v) => { e.machineStep = v; redraw(); },
+  'If the stack jumps 10, "add 5" is not a smaller step — it is no step at all, '
+    + 'so the app will add a whole plate instead.'));
+
+  // --- per-machine: pin or plate-loaded
+  const machines = [...new Map(
+    p.sessions.flatMap((s) => s.exercises).filter((x) => x.load === 'machine').map((x) => [x.key, x]),
+  ).values()];
+  if (machines.length) {
+    const rows = el('div');
+    for (const m of machines) {
+      const kind = e.perExercise[m.key]?.load === 'plate_machine' ? 'plate_machine' : 'machine';
+      rows.append(el('div', { class: 'spread', style: 'padding:8px 0;border-bottom:1px solid var(--line)' }, [
+        el('span', { style: 'font-size:14px;flex:1;padding-right:8px', text: m.name }),
+        el('div', { class: 'chips' }, [
+          { label: 'Pin', value: 'machine' }, { label: 'Plates', value: 'plate_machine' },
+        ].map((o) => el('button', {
+          class: 'chip sm' + (o.value === kind ? ' sel' : ''),
+          text: o.label,
+          onclick: () => {
+            if (o.value === 'machine') delete e.perExercise[m.key];
+            else e.perExercise[m.key] = { ...(e.perExercise[m.key] || {}), load: 'plate_machine' };
+            redraw();
+          },
+        }))),
+      ]));
+    }
+    body.append(el('div', { class: 'field' }, [
+      el('div', { style: 'font-size:14.5px;font-weight:600;margin-bottom:2px', text: 'Machines at your gym' }),
+      el('p', { class: 'small muted', style: 'margin:0 0 4px', text:
+        'A pin machine gets "set the pin to 70". A plate-loaded one gets the plates named, '
+        + 'because hanging 70 lb on a sled is not the same as 70 on a stack.' }),
+      rows,
+    ]));
+  }
+
+  // --- what it means right now, in the words the session screen will use
+  const preview = el('div', { class: 'field', style: 'border-top:1px solid var(--line);padding-top:10px' }, [
+    el('div', { style: 'font-size:14.5px;font-weight:600;margin-bottom:6px', text: 'So, in practice' }),
+    ...equipmentPreview(e).map((line) => el('p', { class: 'small', style: 'margin:3px 0', text: '· ' + line })),
+  ]);
+  body.append(preview);
+
+  body.append(el('div', { class: 'row', style: 'margin-top:10px' }, [
+    el('button', {
+      class: 'btn', text: state.equipDirty ? 'Save equipment' : 'Saved',
+      onclick: async () => {
+        try {
+          const r = await api('/api/settings', { equipment: e }, 'POST');
+          state.equip = r.equipment ?? e;
+          state.equipDirty = false;
+          // The day view is built from these numbers, so drop it and let it rebuild.
+          state.day = null;
+          toast('Equipment saved — loading calls updated.', 'ok');
+          render();
+        } catch (err) {
+          toast(err.message || 'Could not save equipment.', 'stop');
+        }
+      },
+    }),
+    state.equipDirty ? el('span', { class: 'small warn-text', text: 'Unsaved changes' }) : null,
+  ]));
+
+  return collapsible('Your gym — equipment', body, state.equipDirty === true);
+}
+
+/** Concrete sentences for the current profile, using the real breakdown code. */
+function equipmentPreview(e) {
+  const lines = [];
+  const trap = { key: 'trap_bar_dl', load: 'bar', barWeight: e.bars.trap };
+  const bd = loadBreakdown(trap, 225, { equipment: e });
+  lines.push(`Trap bar deadlift at 225 lb: ${bd.plain}.`);
+  const sq = loadBreakdown({ key: 'box_squat', load: 'bar' }, 145, { equipment: e });
+  lines.push(`Box squat at 145 lb: ${sq.plain}.`);
+  lines.push(`Dumbbells: nothing heavier than ${fmtLb(e.dumbbells.max)} lb a hand will be prescribed.`);
+  lines.push(`Machines: pins called to the nearest ${fmtLb(e.machineStep)} lb.`);
+  return lines;
+}
+
 async function viewPlan() {
   const p = state.plan;
   setTopbar('The plan', '8-week block');
   const wrap = el('div');
+
+  // Loaded here rather than at boot: it is only needed on this tab, and a failure
+  // to read it must not stop the rest of the plan rendering.
+  if (!state.equip) {
+    try {
+      state.equip = (await api('/api/settings')).equipment;
+    } catch { /* fall through — the card is simply not offered */ }
+  }
+
+  // First thing on the page, because a wrong bar weight makes every number
+  // below it wrong too.
+  if (state.equip) wrap.append(equipmentCard(p));
 
   wrap.append(el('div', { class: 'card' }, [
     el('h2', { text: 'Block phases' }),

@@ -11,6 +11,7 @@ import {
 } from './core/plan.mjs';
 import { restFor } from './core/progression.mjs';
 import { libraryFor } from './core/library.mjs';
+import { DEFAULT_EQUIPMENT, normalizeEquipment } from './core/equipment.mjs';
 import {
   weeklyReview, scoreGoals, runGate, blockReview, attendance, liftsForWeek, exerciseProgress,
 } from './core/analysis.mjs';
@@ -335,6 +336,22 @@ const routes = {
     if (!res.ok) fail('Coach prompt not cached yet — open the app once with a connection.', 503);
     return { text: await res.text() };
   },
+
+  // The gym profile. Stored in the block document rather than separately so it
+  // travels with an export and comes back on import: re-entering the plate tree
+  // after restoring a backup is exactly the chore that stops people restoring.
+  'GET /api/settings': async () => {
+    const d = await doc();
+    return { equipment: normalizeEquipment(d.settings?.equipment ?? null), defaults: DEFAULT_EQUIPMENT };
+  },
+
+  'POST /api/settings': async (body) =>
+    store.update((d) => {
+      d.settings = d.settings ?? {};
+      if (body.equipment !== undefined) d.settings.equipment = normalizeEquipment(body.equipment);
+      for (const [k, v] of Object.entries(body)) if (k !== 'equipment') d.settings[k] = v;
+      return { ok: true, equipment: normalizeEquipment(d.settings.equipment) };
+    }),
 
   'GET /api/storage': async () => {
     const d = await doc();

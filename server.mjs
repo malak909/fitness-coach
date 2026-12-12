@@ -15,6 +15,7 @@ import {
 } from './core/plan.mjs';
 import { restFor } from './core/progression.mjs';
 import { libraryFor } from './core/library.mjs';
+import { DEFAULT_EQUIPMENT, normalizeEquipment } from './core/equipment.mjs';
 import {
   weeklyReview, scoreGoals, runGate, blockReview, attendance, liftsForWeek, exerciseProgress,
 } from './core/analysis.mjs';
@@ -59,7 +60,16 @@ function snapshot() {
     tests: q.testsInBlock.all(block.id),
     states: q.statesInBlock.all(block.id),
     custom: q.customInBlock.all(block.id),
+    // The gym profile. Without this the engine falls back to a generic gym and
+    // the equipment settings would be write-only — stored, read back by the
+    // settings screen, and ignored by every loading call.
+    settings: { equipment: storedEquipment() },
   };
+}
+
+/** The saved equipment profile, normalized. Bad JSON falls back to defaults. */
+function storedEquipment() {
+  return normalizeEquipment(setting('equipment', null));
 }
 
 function persistSet(blockId, writes) {
@@ -297,14 +307,18 @@ const routes = {
     throw Object.assign(new Error('No coach prompt file found.'), { status: 404 });
   },
 
-  'GET /api/settings': () => ({
-    barWeight: setting('barWeight', '45'),
-    trapBarWeight: setting('trapBarWeight', '45'),
-  }),
+  'GET /api/settings': () => ({ equipment: storedEquipment(), defaults: DEFAULT_EQUIPMENT }),
 
   'POST /api/settings': (body) => {
-    for (const [k, v] of Object.entries(body)) putSetting(k, v);
-    return { ok: true };
+    // Normalize before storing, so a malformed profile is rejected here rather
+    // than halfway through a session.
+    if (body.equipment !== undefined) {
+      putSetting('equipment', JSON.stringify(normalizeEquipment(body.equipment)));
+    }
+    for (const [k, v] of Object.entries(body)) {
+      if (k !== 'equipment') putSetting(k, typeof v === 'string' ? v : JSON.stringify(v));
+    }
+    return { ok: true, equipment: storedEquipment() };
   },
 };
 

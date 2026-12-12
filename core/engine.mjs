@@ -13,6 +13,15 @@ import {
 import { LIBRARY } from './library.mjs';
 import { equivalentTarget, toReference, fromReference, learnedRatio } from './equivalence.mjs';
 import { runGate } from './analysis.mjs';
+import { normalizeEquipment } from './equipment.mjs';
+
+/**
+ * The gym profile for this block, from settings.
+ *
+ * Equipment lives in settings rather than on the block because it describes the
+ * gym, not the program: changing gyms mid-block must not mean starting over.
+ */
+export const equipOf = (snap) => normalizeEquipment(snap?.settings?.equipment ?? snap?.settings ?? null);
 
 export const todayISO = () => {
   const d = new Date();
@@ -105,10 +114,11 @@ export function dayPlan(snap, dateISO = todayISO()) {
   const log = snap.sessions.find((s) => s.date === dateISO && s.session_key === sessionKey);
   const loggedSets = log?.sets ?? [];
   const gate = runGate(snap, week);
+  const equipment = equipOf(snap);
 
   const exercises = sessionExercises(snap, sessionKey, dateISO).map((ex) => {
     const st = snap.states.find((s) => s.exercise_key === ex.key);
-    const p = prescribe(ex, st, week, { bodyweight: block.start_weight });
+    const p = prescribe(ex, st, week, { bodyweight: block.start_weight, equipment });
     const done = loggedSets.filter((s) => s.exercise_key === ex.key);
 
     // A lift standing in for another takes its target from that lift's thread,
@@ -121,13 +131,13 @@ export function dayPlan(snap, dateISO = todayISO()) {
       const original = lookupExercise(ex.replacedKey);
       const origState = snap.states.find((s) => s.exercise_key === ex.replacedKey);
       const origWeight = origState?.working_weight
-        ?? (original ? prescribe(original, null, week, { bodyweight: block.start_weight }).weight : null);
+        ?? (original ? prescribe(original, null, week, { bodyweight: block.start_weight, equipment }).weight : null);
       const eq = original ? equivalentTarget(snap, original, origWeight, ex) : null;
       if (eq) {
         standsIn = {
           key: ex.replacedKey, name: original.name,
           theirWeight: origWeight,
-          theirCall: origWeight != null ? loadBreakdown(original, origWeight).plain : null,
+          theirCall: origWeight != null ? loadBreakdown(original, origWeight, { equipment }).plain : null,
           ...eq,
         };
         // Only override when nothing has been logged here today; once you have
@@ -135,7 +145,7 @@ export function dayPlan(snap, dateISO = todayISO()) {
         if (eq.weight != null && !done.length) {
           p.weight = eq.weight;
           p.suggested = true;
-          p.breakdown = loadBreakdown(ex, eq.weight);
+          p.breakdown = loadBreakdown(ex, eq.weight, { equipment });
           p.call = p.breakdown.text;
         }
       }
@@ -211,6 +221,7 @@ export function logSet(snap, input) {
     throw Object.assign(new Error(`${input.exerciseKey} is not in ${session.name}`), { status: 400 });
   }
 
+  const equipment = equipOf(snap);
   const n = (x) => (x === '' || x == null ? null : Number(x));
   const i = (x) => (x === '' || x == null ? null : Math.round(Number(x)));
 
@@ -246,7 +257,7 @@ export function logSet(snap, input) {
     stop = true;
     call = `Stop ${ex.name}. Pain ${worstPain}/10 — get it checked. No coaching around it.`;
   } else if (thisPain >= 4) {
-    call = `Pain ${thisPain}/10 — drop to ${loadingCall(ex, round(row.weight * 0.9))} or cut the range.`;
+    call = `Pain ${thisPain}/10 — drop to ${loadingCall(ex, round(row.weight * 0.9), { equipment })} or cut the range.`;
     cue = ex.swapTo
       ? `If it stays 4+, swap to ${ALL_EXERCISES[ex.swapTo]?.name}.`
       : 'If it stays 4+, swap the movement.';
@@ -254,20 +265,20 @@ export function logSet(snap, input) {
     call = `Warm-up logged. It stays out of the maths — your working sets decide the weight.`;
   } else if (working.length >= target) {
     const s = summarize(working, ex, week);
-    const d = decide({ exercise: ex, current: s, prev: null, week });
+    const d = decide({ exercise: ex, current: s, prev: null, week, equipment });
     const changed = d.nextWeight != null && d.nextWeight !== s.weight;
     // Read back the actual sets, then say what it means. "3 sets" tells you
     // nothing; "10, 10, 8" is the thing you want to see, and the sentence after
     // it is what you would get from a coach rather than a spreadsheet.
     const reps = working.map((r) => r.reps).join(', ');
-    const at = row.weight != null ? ` at ${loadBreakdown(ex, row.weight).plain.replace(/^.*= /, '')}` : '';
+    const at = row.weight != null ? ` at ${loadBreakdown(ex, row.weight, { equipment }).plain.replace(/^.*= /, '')}` : '';
     call = `${ex.name} done — ${reps}${at}. Next time: ${d.rule}`
-      + `${changed ? ` to ${loadBreakdown(ex, d.nextWeight).plain}` : ', same weight'}.`;
+      + `${changed ? ` to ${loadBreakdown(ex, d.nextWeight, { equipment }).plain}` : ', same weight'}.`;
     cue = d.reason;
   } else {
     let next = row.weight;
     if (lastRpe != null && lastRpe <= 6 && row.reps >= ex.repHigh) {
-      next = next + increment(ex);
+      next = next + increment(ex, equipment);
       cue = 'That was easy — moving up mid-session.';
     } else if (lastRpe != null && lastRpe >= 9.5) {
       next = round(next * 0.9);
@@ -278,7 +289,7 @@ export function logSet(snap, input) {
     // straight into the rep range — "135 lb -> each side: 45, 6–10" — where the
     // "45, 6–10" reads as one number you are meant to do something with.
     call = `Set ${working.length + 1} of ${target} — ${reps}${ex.perSide ? '/side' : ''} reps. `
-      + `${loadBreakdown(ex, next).plain}. Rest ${restFor(ex)}.`;
+      + `${loadBreakdown(ex, next, { equipment }).plain}. Rest ${restFor(ex)}.`;
   }
 
   const st = snap.states.find((s) => s.exercise_key === ex.key);
@@ -340,6 +351,7 @@ export function endSession(snap, { date = todayISO(), sessionKey, status, notes 
   const log = snap.sessions.find((s) => s.date === date && s.session_key === key);
   if (!log) throw Object.assign(new Error('Nothing logged for that session yet.'), { status: 404 });
 
+  const equipment = equipOf(snap);
   const sets = log.sets ?? [];
   const dailyRows = [];
   const decisions = [];
@@ -365,7 +377,7 @@ export function endSession(snap, { date = todayISO(), sessionKey, status, notes 
       ? summarize(prevSession.sets.filter((r) => r.exercise_key === ex.key && (r.kind ?? 'working') !== 'warmup'), ex, prevSession.week)
       : null;
 
-    const d = decide({ exercise: ex, current, prev, week });
+    const d = decide({ exercise: ex, current, prev, week, equipment });
 
     dailyRows.push({
       date, exercise: ex.name,
@@ -381,7 +393,7 @@ export function endSession(snap, { date = todayISO(), sessionKey, status, notes 
       exercise: ex.name, exerciseKey: ex.key,
       rule: d.rule, reason: d.reason,
       from: current.weight, to: d.nextWeight,
-      call: d.nextWeight != null ? loadingCall(ex, d.nextWeight) : null,
+      call: d.nextWeight != null ? loadingCall(ex, d.nextWeight, { equipment }) : null,
       swapTo: d.swapTo ? (ALL_EXERCISES[d.swapTo]?.name ?? d.swapTo) : null,
     });
 

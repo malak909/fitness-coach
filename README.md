@@ -246,6 +246,7 @@ calendar your running is.
 | `core/equivalence.mjs` | what one lift is worth in another — the stand-in maths, and what it refuses to convert |
 | `app/chart.js` | the progress line, drawn as SVG from what core/ computed |
 | `core/starting.mjs` | what to put on the bar on day one, so week 1 has a number to calibrate from |
+| `core/equipment.mjs` | what your gym actually has — bar weights, plate tree, dumbbell rack, stack steps. Every loading call snaps to it |
 | `core/progression.mjs` | rules engine, plate math, loading calls, shorthand parser. `loadBreakdown()` is the single source for every way a weight is shown — drawn, spoken or logged |
 | `core/analysis.mjs` | weekly review, goal scoring, run gate — pure, over a snapshot |
 | `core/engine.mjs` | today's prescription, the live set call, end-of-session |
@@ -263,18 +264,37 @@ calendar your running is.
 | `selftest-session.mjs` | `node selftest-session.mjs` — starting weights, swaps, added lifts, corrections |
 | `selftest-equivalence.mjs` | `node selftest-equivalence.mjs` — stand-in weights and the one-thread round trip |
 | `selftest-logging.mjs` | `node selftest-logging.mjs` — warm-ups stay out of the rules, previous sets, progress |
+| `selftest-equipment.mjs` | `node selftest-equipment.mjs` — 44 assertions: the gym profile changes the calls, and an empty one changes nothing |
 | `data/coach.db` | PC data. Git-ignored. |
+
+## Your gym
+
+Every loading call reads an equipment profile: **Plan tab → "Your gym — equipment"**.
+It is the first card on the page, because a wrong bar weight makes every number below
+it wrong too.
+
+| Setting | Why it changes a number |
+| --- | --- |
+| Straight bar / trap bar | A hex bar that really weighs 55 makes "225" a 215 lb pull, every session, invisibly |
+| Plates on the tree | No 2.5s means 140 is not makeable from 135 — the smallest honest jump becomes 10 |
+| Heaviest dumbbells | Above the rack, the app stops prescribing a dumbbell that does not exist and tells you to add reps or swap |
+| Dumbbell / stack steps | On a stack that jumps 10, "add 5" is not a smaller step, it is no step at all |
+| Pin vs plates, per machine | "Set the pin to 70" and "hang 45 + 25 on it" are different instructions |
+
+The profile travels with an export, so restoring a backup does not mean re-entering the
+plate tree. An empty profile behaves exactly as the app did before any of this existed —
+`selftest-equipment.mjs` pins that, so the defaults cannot drift.
+
+**Weigh the trap bar.** It is the one number the app cannot infer and the only one that
+is wrong by default. Stand on a scale holding it. Until then it assumes 45 lb.
 
 ## Still open (from the doc's own list)
 
 - [ ] Exact profile wording into the prompt
 - [ ] Back / hip / shoulder details — which side, what movements hurt
-- [ ] Clay gym equipment list — this decides each exercise's `load` type in `plan.mjs`,
-      which is what the weight calls are built from
+- [ ] Clay gym equipment list — fill in "Your gym" above; the per-machine pin/plates
+      toggle covers the part that used to need a code change
 - [ ] Book PT with a new provider and fold their exercises into Wednesday
-
-The trap bar is set to a 45 lb bar in `core/plan.mjs`. Real ones run 45–60 lb. Weigh the
-one at the gym and fix `barWeight` on `trap_bar_dl`, or every deadlift call is light.
 
 ## Not medical advice
 

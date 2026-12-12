@@ -171,3 +171,44 @@ const d2 = await mod2.api('/api/block');
 ok('data survives a reload', d2.block?.start_date === '2026-12-07', d2.block?.start_date);
 
 console.log(process.exitCode ? '\nFAILURES above.' : '\nAll phone-build checks passed.');
+
+// ---------------------------------------------------------------- equipment
+// The point of this block: the equipment profile must reach the engine. The
+// settings existed once before and nothing read them, so a weight that changes
+// when the trap bar does is the only proof that matters.
+const def = await api('/api/settings');
+ok('equipment defaults to a generic gym', def.equipment.bars.trap === 45, `trap ${def.equipment.bars.trap}`);
+
+// Thursday in week 1 of the restored block is the lower-B day that pulls.
+const beforeKit = await api('/api/day?date=2026-12-10');
+const pullBefore = beforeKit.exercises.find((e) => e.key === 'trap_bar_dl');
+ok('the trap bar pull is on the card', !!pullBefore, pullBefore?.name);
+ok('and starts on a 45 lb bar', pullBefore.breakdown.bar === 45, `bar ${pullBefore.breakdown.bar}`);
+
+await api('/api/settings', { equipment: { bars: { trap: 55 }, machineStep: 10 } }, 'POST');
+const saved = await api('/api/settings');
+ok('the trap bar weight persists', saved.equipment.bars.trap === 55, `trap ${saved.equipment.bars.trap}`);
+
+const afterKit = await api('/api/day?date=2026-12-10');
+const pullAfter = afterKit.exercises.find((e) => e.key === 'trap_bar_dl');
+ok('the day view now loads a 55 lb bar', pullAfter.breakdown.bar === 55, pullAfter.breakdown.plain);
+ok('the plate call changed with it',
+  pullAfter.breakdown.plain !== pullBefore.breakdown.plain,
+  `${pullBefore.breakdown.plain}  ->  ${pullAfter.breakdown.plain}`);
+ok('and the total is still the asked-for weight',
+  pullAfter.breakdown.total === pullAfter.weight,
+  `${pullAfter.breakdown.total} vs ${pullAfter.weight}`);
+
+const machine = afterKit.exercises.find((e) => e.load === 'machine');
+if (machine) {
+  ok('a 10 lb stack sets a 10 lb step', machine.step === 10, `step ${machine.step}`);
+}
+
+// It has to survive a backup, or the first restore silently reverts the gym.
+const dump2 = await api('/api/export');
+await api('/api/block', { startDate: '2027-06-01' });
+await api('/api/import', { doc: dump2 });
+const restored = await api('/api/settings');
+ok('equipment survives export and import', restored.equipment.bars.trap === 55, `trap ${restored.equipment.bars.trap}`);
+
+console.log(process.exitCode ? '\nFAILURES above (equipment).' : 'Equipment checks passed too.');

@@ -84,19 +84,19 @@ export function decide({ exercise, current, prev, week, equipment }) {
     return nameRule(
       'GO DOWN',
       `Pain ${current.maxPain}/10 — modify. Drop 5–10%.`,
-      down(current.weight),
+      down(current.weight, exercise, equipment),
     );
   }
 
   if (current.formBroke) {
-    return nameRule('GO DOWN', 'Form broke on at least one set. Drop 5–10%.', down(current.weight));
+    return nameRule('GO DOWN', 'Form broke on at least one set. Drop 5–10%.', down(current.weight, exercise, equipment));
   }
 
   if (current.missedBottom && prev && prev.missedBottom) {
     return nameRule(
       'GO DOWN',
       `Missed the bottom of ${exercise.repLow} reps two sessions in a row. Drop 5–10%.`,
-      down(current.weight),
+      down(current.weight, exercise, equipment),
     );
   }
 
@@ -110,11 +110,11 @@ export function decide({ exercise, current, prev, week, equipment }) {
   }
 
   if (current.allAtTop && (current.maxRpe == null || current.maxRpe <= 8) && current.maxPain <= 3) {
-    const step = increment(exercise);
+    const step = increment(exercise, equipment);
     return nameRule(
       'GO UP',
       `All ${current.count} sets at ${exercise.repHigh} reps, RPE ${current.maxRpe ?? '—'}, pain ${current.maxPain}. Add ${step} lb.`,
-      current.weight == null ? null : round(current.weight + step),
+      current.weight == null ? null : settle(current.weight + step, exercise, equipment),
       { step },
     );
   }
@@ -126,15 +126,37 @@ export function decide({ exercise, current, prev, week, equipment }) {
   );
 }
 
-/** +5 lb upper, +5-10 lb lower. Barbell lower lifts take the 10. */
-export function increment(exercise) {
-  if (exercise.region === 'lower') return exercise.load === 'bar' ? 10 : 5;
-  return 5;
+/**
+ * +5 lb upper, +5-10 lb lower. Barbell lower lifts take the 10.
+ *
+ * A gym can only make the jump its kit allows: on a stack that moves in 10s,
+ * "add 5" is not a smaller step, it is no step at all. So the real step wins
+ * whenever it is coarser than the prescribed one.
+ */
+export function increment(exercise, equip) {
+  const base = exercise.region === 'lower' ? (exercise.load === 'bar' ? 10 : 5) : 5;
+  if (!equip) return base;
+  const real = stepFor(exercise, equip);
+  return real > base ? real : base;
 }
 
-function down(weight) {
+function down(weight, exercise, equip) {
   if (weight == null) return null;
-  return round(weight * 0.925); // middle of the 5-10% drop
+  return settle(weight * 0.925, exercise, equip); // middle of the 5-10% drop
+}
+
+/**
+ * Turn a computed weight into one that exists.
+ *
+ * Two steps, and the order is the point. Round to the nearest 2.5 first, so a
+ * 5-10% drop lands on the number a human would have picked, then snap to what
+ * the gym can actually load. Snapping alone would round 124.875 down to 120 and
+ * quietly take an extra plate off every deload.
+ */
+function settle(w, exercise, equip) {
+  const r = round(w);
+  if (r == null || !exercise) return r;
+  return snapWeight(exercise, r, equip ?? DEFAULT_EQUIPMENT);
 }
 
 function round(w) {
@@ -203,15 +225,17 @@ export function loadBreakdown(exercise, weight, opts = {}) {
           plain: 'Pick a weight that feels like RPE 7', text: 'pick a weight at RPE 7',
         };
   }
-  switch (exercise.load) {
+  const equip = opts.equipment ?? DEFAULT_EQUIPMENT;
+  const plateSet = equip.plates ?? DEFAULT_EQUIPMENT.plates;
+  switch (loadKindFor(exercise, opts.equipment ? equip : null)) {
     case 'bar': {
-      const bar = opts.barWeight ?? exercise.barWeight ?? DEFAULT_BAR;
+      const bar = opts.barWeight ?? barWeightFor(exercise, equip);
       const justTheBar = {
         kind: 'bar', weight, total: bar, bar, perSide: [],
         plain: `Just the bar (${fmt(bar)} lb)`, text: `just the bar (${bar} lb)`,
       };
       if (weight <= bar) return { ...justTheBar, exact: weight === bar };
-      const { plates, achieved } = platesFor((weight - bar) / 2);
+      const { plates, achieved } = platesFrom((weight - bar) / 2, plateSet);
       if (!plates.length) return { ...justTheBar, exact: false };
       const total = bar + achieved * 2;
       const exact = Math.abs(total - weight) <= 0.01;
@@ -222,21 +246,51 @@ export function loadBreakdown(exercise, weight, opts = {}) {
         text: `${fmt(total)} lb -> each side: ${perSideText}${exact ? '' : ` (nearest to ${weight})`}`,
       };
     }
-    case 'db':
+    case 'db': {
+      // The rack has a top end. Saying "55s" at a gym whose heaviest pair is 50
+      // sends you hunting for a dumbbell that does not exist, so name the
+      // ceiling instead and let the UI offer a swap.
+      const rack = equip.dumbbells ?? DEFAULT_EQUIPMENT.dumbbells;
+      const overRack = weight > rack.max;
       return {
-        kind: 'db', weight, total: weight, ...none,
-        plain: `${fmt(weight)} lb dumbbell in each hand`, text: `${fmt(weight)}s -> one in each hand`,
+        kind: 'db', weight, total: weight, ...none, exact: !overRack,
+        plain: overRack
+          ? `${fmt(weight)} lb each hand — the rack stops at ${fmt(rack.max)}. Add reps, or swap the movement.`
+          : `${fmt(weight)} lb dumbbell in each hand`,
+        text: `${fmt(weight)}s -> one in each hand`,
       };
-    case 'machine':
+    }
+    case 'machine': {
+      const step = overrideFor(exercise, equip).step ?? equip.machineStep ?? DEFAULT_EQUIPMENT.machineStep;
+      const onStep = Math.abs(weight / step - Math.round(weight / step)) < 0.001;
       return {
-        kind: 'machine', weight, total: weight, ...none,
-        plain: `Set the pin to ${fmt(weight)}`, text: `pin ${fmt(weight)}`,
+        kind: 'machine', weight, total: weight, ...none, exact: onStep,
+        plain: onStep
+          ? `Set the pin to ${fmt(weight)}`
+          : `Set the pin to ${fmt(Math.round(weight / step) * step)} — this stack moves in ${fmt(step)}s`,
+        text: `pin ${fmt(weight)}`,
       };
-    case 'landmine':
+    }
+    case 'plate_machine': {
+      // Plate-loaded, so the number tracked is what you hang on it, not a total
+      // resistance. The carriage weighs something we cannot know, which is
+      // exactly why this is a separate kind from a barbell.
+      const { plates, achieved } = platesFrom(weight, plateSet);
+      const list = plates.length ? plates.map(fmt).join(' + ') : 'nothing yet';
       return {
-        kind: 'landmine', weight, total: weight, ...none,
+        kind: 'plate_machine', weight, total: achieved, bar: null, perSide: plates,
+        exact: Math.abs(achieved - weight) <= 0.01,
+        plain: `Load ${list} = ${fmt(achieved)} lb of plates`,
+        text: `${fmt(achieved)} in plates: ${list}`,
+      };
+    }
+    case 'landmine': {
+      const { plates } = platesFrom(weight, plateSet);
+      return {
+        kind: 'landmine', weight, total: weight, ...none, perSide: plates,
         plain: `${fmt(weight)} lb on the end of the bar`, text: `${fmt(weight)} on the end`,
       };
+    }
     case 'bw':
       if (weight > 0) {
         return {
@@ -301,12 +355,16 @@ export function restSecondsFor(exercise) {
 }
 
 /** The full prescription for one exercise on a given week. */
-export function prescribe(exercise, state, week, { bodyweight } = {}) {
+export function prescribe(exercise, state, week, { bodyweight, equipment } = {}) {
   const sets = setsForWeek(exercise, week);
   // Once you have lifted it, history decides. Before that, suggest a starting
   // point rather than handing the judgement call back — see core/starting.mjs.
   const logged = state?.working_weight ?? null;
-  const weight = logged ?? startingWeight(exercise, { bodyweight });
+  // A suggested opening weight is computed from bodyweight ratios, so it needs
+  // snapping to real kit. A logged weight does not: it is what you actually
+  // lifted, and rounding somebody's own history would be a lie.
+  const opening = startingWeight(exercise, { bodyweight });
+  const weight = logged ?? (equipment ? snapWeight(exercise, opening, equipment) : opening);
   const suggested = logged == null && weight != null;
   const repTarget =
     exercise.repLow === exercise.repHigh
@@ -330,11 +388,11 @@ export function prescribe(exercise, state, week, { bodyweight } = {}) {
     load: exercise.load,
     // JSON-serializable, so the PC app gets the same drawable breakdown over HTTP
     // as the phone app gets in-process. The UI never recomputes plate math.
-    breakdown: loadBreakdown(exercise, weight),
-    call: loadingCall(exercise, weight),
+    breakdown: loadBreakdown(exercise, weight, { equipment }),
+    call: loadingCall(exercise, weight, { equipment }),
     rest: restFor(exercise),
     restSeconds: restSecondsFor(exercise),
-    step: increment(exercise),
+    step: increment(exercise, equipment),
     lastDecision: state?.last_decision ?? null,
     swappedTo: state?.swapped_to ?? null,
     // Where this lift came from, set by sessionExercises() when you changed the
