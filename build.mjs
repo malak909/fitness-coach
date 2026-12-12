@@ -50,7 +50,7 @@ function icons(to) {
 const DIST = join(here, 'dist');
 fresh(DIST);
 for (const f of [
-  'index.html', 'styles.css', 'ui.js', 'session.js', 'plates.js', 'store.js', 'sw.js', 'manifest.webmanifest',
+  'index.html', 'styles.css', 'ui.js', 'session.js', 'plates.js', 'chart.js', 'store.js', 'sw.js', 'manifest.webmanifest',
 ]) {
   copy(APP, DIST, f);
 }
@@ -116,7 +116,7 @@ if (existsSync(join(here, 'android'))) {
 
 const PUBLIC = join(here, 'public');
 fresh(PUBLIC);
-for (const f of ['index.html', 'styles.css', 'ui.js', 'session.js', 'plates.js', 'manifest.webmanifest']) {
+for (const f of ['index.html', 'styles.css', 'ui.js', 'session.js', 'plates.js', 'chart.js', 'manifest.webmanifest']) {
   copy(APP, PUBLIC, f);
 }
 copy(APP, PUBLIC, 'net-api.js', 'api.js');

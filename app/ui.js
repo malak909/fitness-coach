@@ -4,6 +4,7 @@
 // local-api.js runs the same routes on-device against IndexedDB. Same signature.
 import { api, isLocal } from './api.js';
 import * as sess from './session.js';
+import { lineChart } from './chart.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const el = (t, props = {}, kids = []) => {
@@ -30,7 +31,7 @@ function toast(msg, kind = '') {
   toastTimer = setTimeout(() => { t.hidden = true; }, kind === 'stop' ? 9000 : 4200);
 }
 
-const state = { tab: 'today', plan: null, day: null, draft: {}, logTab: 'cardio' };
+const state = { tab: 'today', plan: null, day: null, draft: {}, logTab: 'cardio', progressField: 'weight' };
 const todayISO = () => new Date().toLocaleDateString('en-CA');
 
 // An explicit date to work on, for the session you forgot to log on the day.
@@ -300,7 +301,10 @@ async function viewToday() {
   // Logging happens on the session screen (session.js), not here: a list of
   // accordions is the wrong shape for something you use between working sets.
   if (day.exercises.length) {
-    const loggedSets = day.exercises.reduce((a, e) => a + e.logged.length, 0);
+    // Working sets only, so the numerator matches the denominator: warm-ups are
+    // not part of the prescribed work.
+    const loggedSets = day.exercises.reduce(
+      (a, e) => a + e.logged.filter((s) => s.kind !== 'warmup').length, 0);
     const allSets = day.exercises.reduce((a, e) => a + e.sets, 0);
     const started = loggedSets > 0;
 
@@ -801,12 +805,79 @@ async function logTests() {
 
 // ------------------------------------------------------------ REVIEW
 
+/**
+ * Each main lift as a line, with its records.
+ *
+ * The thing a general tracker cannot draw: a session done on a stand-in is
+ * converted in, so swapping to dumbbells for a month shows as the line
+ * continuing rather than a gap and a jump. Those points are drawn hollow,
+ * because they were converted rather than measured.
+ */
+async function progressCard() {
+  let data;
+  try {
+    data = await api('/api/progress');
+  } catch {
+    return null;                       // a missing chart must not break the review
+  }
+  const lifts = (data.lifts ?? []).filter((l) => l.points.length);
+  if (!lifts.length) {
+    return el('div', { class: 'card' }, [
+      el('h2', { text: 'Lift progress' }),
+      el('p', { class: 'small muted', text: 'Nothing plotted yet — log a main lift and the line starts here.' }),
+    ]);
+  }
+
+  const card = el('div', { class: 'card' }, [
+    el('div', { class: 'spread' }, [
+      el('h2', { text: 'Lift progress' }),
+      el('div', { class: 'chips sm-chips' }, [
+        el('button', {
+          class: 'chip sm' + (state.progressField === 'weight' ? ' sel' : ''), text: 'Top set',
+          onclick: () => { state.progressField = 'weight'; render(); },
+        }),
+        el('button', {
+          class: 'chip sm' + (state.progressField === 'e1rm' ? ' sel' : ''), text: 'Est. 1RM',
+          onclick: () => { state.progressField = 'e1rm'; render(); },
+        }),
+      ]),
+    ]),
+  ]);
+
+  for (const lift of lifts) {
+    const rec = lift.records;
+    const up = rec.change != null && rec.change > 0;
+    card.append(el('div', { class: 'lift-chart' }, [
+      el('div', { class: 'spread' }, [
+        el('strong', { text: lift.name }),
+        el('span', {
+          class: 'pill ' + (up ? 'ok' : ''),
+          text: rec.change == null ? `${rec.sessions} sessions` : `${up ? '+' : ''}${rec.change}%`,
+        }),
+      ]),
+      el('div', { class: 'chart-wrap', html: lineChart(lift.points, { field: state.progressField }) }),
+      el('div', { class: 'recs small' }, [
+        stat('Heaviest', `${fmtW(rec.heaviest.weight)} × ${rec.heaviest.reps}`),
+        stat('Est. 1RM', `${fmtW(rec.bestE1rm.e1rm)} lb`),
+        stat('Now', `${fmtW(rec.latest.weight)} lb`),
+      ]),
+      rec.viaStandIn
+        ? el('p', { class: 'small muted', text: `${rec.viaStandIn} of ${rec.sessions} sessions were a stand-in, converted back onto this lift (hollow points).` })
+        : null,
+    ]));
+  }
+  return card;
+}
+
 async function viewReview() {
   const w = state.reviewWeek;
   const r = await api('/api/review' + (w ? `?week=${w}` : ''));
   state.reviewWeek = r.week;
   setTopbar('Weekly review', `Week ${r.week} · ${r.block.label}`);
   const wrap = el('div');
+
+  const charts = await progressCard();
+  if (charts) wrap.append(charts);
 
   const vClass = r.bottomLine.verdict === 'on track' ? 'ok' : r.bottomLine.verdict === 'adjust' ? 'warn' : 'stop';
   wrap.append(el('div', { class: 'card' }, [

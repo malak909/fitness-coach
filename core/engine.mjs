@@ -78,6 +78,25 @@ export function sessionExercises(snap, sessionKey, dateISO = null) {
   return list;
 }
 
+/**
+ * The last time this lift was actually trained before `before`, as working sets.
+ *
+ * Hevy's best single idea: your previous numbers sit beside today's, so the
+ * comparison is in front of you mid-set instead of in a chart afterwards.
+ */
+export function previousOuting(snap, exerciseKey, before) {
+  const earlier = (snap.sessions ?? [])
+    .filter((s) => s.date < before && (s.sets ?? []).some((r) => r.exercise_key === exerciseKey))
+    .sort((a, b) => (a.date < b.date ? -1 : 1));
+  const last = earlier[earlier.length - 1];
+  if (!last) return null;
+
+  const sets = last.sets
+    .filter((r) => r.exercise_key === exerciseKey && (r.kind ?? 'working') !== 'warmup')
+    .map((r) => ({ weight: r.weight, reps: r.reps, rpe: r.rpe }));
+  return sets.length ? { date: last.date, sets } : null;
+}
+
 export function dayPlan(snap, dateISO = todayISO()) {
   const block = snap.block;
   const week = weekOf(block.start_date, dateISO) || 1;
@@ -129,8 +148,13 @@ export function dayPlan(snap, dateISO = todayISO()) {
         id: s.id, setIndex: s.set_index, weight: s.weight, reps: s.reps, rpe: s.rpe,
         painBack: s.pain_back, painHip: s.pain_hip, painShoulder: s.pain_shoulder,
         formClean: s.form_clean !== 0, pain: setPain(s),
+        kind: s.kind ?? 'working',
       })),
-      setsRemaining: Math.max(0, p.sets - done.length),
+      // What you did last time on this lift, so you can see whether you are
+      // beating it while you are beating it, rather than afterwards.
+      previous: previousOuting(snap, ex.key, dateISO),
+      // Warm-ups do not count against the prescribed sets.
+      setsRemaining: Math.max(0, p.sets - done.filter((s) => (s.kind ?? 'working') !== 'warmup').length),
     };
   });
 
@@ -196,6 +220,7 @@ export function logSet(snap, input) {
   const row = {
     exercise_key: ex.key,
     set_index: existing.length + 1,
+    kind: input.kind === 'warmup' ? 'warmup' : 'working',
     weight: n(input.weight),
     reps: i(input.reps),
     rpe: n(input.rpe),
@@ -207,6 +232,10 @@ export function logSet(snap, input) {
   };
 
   const all = [...existing, row];
+  // Warm-ups are part of the record but not of the judgement: they are light by
+  // design, so counting them would read as missed reps and cost you weight.
+  // Pain is the exception — a warm-up that hurts is exactly the warning you want.
+  const working = all.filter((s) => s.kind !== 'warmup');
   const target = setsForWeek(ex, week);
   const worstPain = Math.max(...all.map(setPain));
   const thisPain = setPain(row);
@@ -221,14 +250,16 @@ export function logSet(snap, input) {
     cue = ex.swapTo
       ? `If it stays 4+, swap to ${ALL_EXERCISES[ex.swapTo]?.name}.`
       : 'If it stays 4+, swap the movement.';
-  } else if (all.length >= target) {
-    const s = summarize(all, ex, week);
+  } else if (row.kind === 'warmup') {
+    call = `Warm-up logged. It stays out of the maths — your working sets decide the weight.`;
+  } else if (working.length >= target) {
+    const s = summarize(working, ex, week);
     const d = decide({ exercise: ex, current: s, prev: null, week });
     const changed = d.nextWeight != null && d.nextWeight !== s.weight;
     // Read back the actual sets, then say what it means. "3 sets" tells you
     // nothing; "10, 10, 8" is the thing you want to see, and the sentence after
     // it is what you would get from a coach rather than a spreadsheet.
-    const reps = all.map((r) => r.reps).join(', ');
+    const reps = working.map((r) => r.reps).join(', ');
     const at = row.weight != null ? ` at ${loadBreakdown(ex, row.weight).plain.replace(/^.*= /, '')}` : '';
     call = `${ex.name} done — ${reps}${at}. Next time: ${d.rule}`
       + `${changed ? ` to ${loadBreakdown(ex, d.nextWeight).plain}` : ', same weight'}.`;
@@ -246,21 +277,25 @@ export function logSet(snap, input) {
     // Reps first, then the load spelled out. The old order ran the terse call
     // straight into the rep range — "135 lb -> each side: 45, 6–10" — where the
     // "45, 6–10" reads as one number you are meant to do something with.
-    call = `Set ${all.length + 1} of ${target} — ${reps}${ex.perSide ? '/side' : ''} reps. `
+    call = `Set ${working.length + 1} of ${target} — ${reps}${ex.perSide ? '/side' : ''} reps. `
       + `${loadBreakdown(ex, next).plain}. Rest ${restFor(ex)}.`;
   }
 
   const st = snap.states.find((s) => s.exercise_key === ex.key);
   return {
-    reply: { ok: true, setIndex: row.set_index, setsDone: all.length, setsTarget: target, call, cue, stop, worstPain },
+    reply: {
+      ok: true, setIndex: row.set_index, kind: row.kind,
+      setsDone: working.length, setsTarget: target, call, cue, stop, worstPain,
+    },
     writes: {
       session: { date, week, session_key: sessionKey, status: log?.status ?? 'in_progress' },
       set: row,
       // Week 1 keeps recalibrating the baseline; later weeks preserve it.
+      // A warm-up never moves the working weight — it is deliberately light.
       state: {
         exercise_key: ex.key,
-        working_weight: row.weight,
-        week1_weight: week === 1 ? row.weight : (st?.week1_weight ?? null),
+        working_weight: row.kind === 'warmup' ? (st?.working_weight ?? null) : row.weight,
+        week1_weight: week === 1 && row.kind !== 'warmup' ? row.weight : (st?.week1_weight ?? null),
         last_decision: st?.last_decision ?? null,
         last_reason: st?.last_reason ?? null,
         swapped_to: st?.swapped_to ?? null,
@@ -315,7 +350,8 @@ export function endSession(snap, { date = todayISO(), sessionKey, status, notes 
   // `key`, not `sessionKey`: the argument is optional and is resolved above.
   const effective = sessionExercises(snap, key, date);
   for (const ex of effective) {
-    const mine = sets.filter((s) => s.exercise_key === ex.key);
+    // Decisions are made on working sets only; warm-ups stay in the record.
+    const mine = sets.filter((s) => s.exercise_key === ex.key && (s.kind ?? 'working') !== 'warmup');
     if (!mine.length) continue;
 
     const current = summarize(mine, ex, week);
@@ -326,7 +362,7 @@ export function endSession(snap, { date = todayISO(), sessionKey, status, notes 
       .sort((a, b) => (a.date < b.date ? -1 : 1));
     const prevSession = earlier[earlier.length - 1];
     const prev = prevSession
-      ? summarize(prevSession.sets.filter((r) => r.exercise_key === ex.key), ex, prevSession.week)
+      ? summarize(prevSession.sets.filter((r) => r.exercise_key === ex.key && (r.kind ?? 'working') !== 'warmup'), ex, prevSession.week)
       : null;
 
     const d = decide({ exercise: ex, current, prev, week });

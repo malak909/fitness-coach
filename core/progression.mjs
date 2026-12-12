@@ -3,6 +3,9 @@
 
 import { startingWeight } from './starting.mjs';
 import { ALL_EXERCISES, setsForWeek, BLOCK_WEEKS } from './plan.mjs';
+import {
+  DEFAULT_EQUIPMENT, barWeightFor, loadKindFor, overrideFor, platesFrom, snapWeight, stepFor,
+} from './equipment.mjs';
 
 export const PLATES = [45, 35, 25, 10, 5, 2.5];
 export const DEFAULT_BAR = 45;
@@ -43,8 +46,12 @@ export function summarize(sets, exercise, week) {
  *   GO UP      all sets at top of range, RPE <=8, clean form, pain <=3
  *
  * `prev` is the previous session's summary for the same exercise, or null.
+ *
+ * `equipment` is the gym profile. Omitted, the rules behave exactly as they did
+ * when every gym was assumed identical; supplied, every weight they produce is
+ * one this gym can actually load.
  */
-export function decide({ exercise, current, prev, week }) {
+export function decide({ exercise, current, prev, week, equipment }) {
   if (!current) return null;
 
   const nameRule = (rule, reason, weight, extra = {}) => ({

@@ -129,7 +129,8 @@ function footerBar() {
 function sessionHeader(day, ex) {
   const { el } = ctx;
   const total = day.exercises.length;
-  const doneSets = day.exercises.reduce((a, e) => a + e.logged.length, 0);
+  const doneSets = day.exercises.reduce(
+    (a, e) => a + e.logged.filter((s) => s.kind !== 'warmup').length, 0);
   const allSets = day.exercises.reduce((a, e) => a + e.sets, 0);
   const pct = allSets ? Math.round((doneSets / allSets) * 100) : 0;
 
@@ -323,24 +324,53 @@ function standsInPanel(ex, s) {
 function setRows(ex, day) {
   const { el } = ctx;
   const rows = el('div', { class: 'setrows' });
-  const planned = Math.max(ex.sets, ex.logged.length);
+
+  const warmups = ex.logged.filter((s) => s.kind === 'warmup');
+  const working = ex.logged.filter((s) => s.kind !== 'warmup');
+  const planned = Math.max(ex.sets, working.length);
+  const prev = ex.previous?.sets ?? [];
 
   rows.append(el('div', { class: 'setrows-head' }, [
     el('span', { text: 'Sets' }),
     el('span', { class: 'muted', text: `target ${ex.repTarget} @ RPE ${day.targetRpe}` }),
   ]));
 
+  // Warm-ups sit above the working sets, unnumbered, visibly out of the count —
+  // they are part of the record but not of the judgement.
+  for (const w of warmups) {
+    rows.append(el('div', { class: 'setrow warmup' }, [
+      el('span', { class: 'sr-i', text: '·' }),
+      el('span', { class: 'sr-main' }, [
+        el('span', { class: 'sr-did', text: `${fmt(w.weight)} lb × ${w.reps}` }),
+        el('span', { class: 'sr-note', text: 'warm-up — not counted' }),
+      ]),
+      el('button', {
+        class: 'sr-undo', title: 'Delete this warm-up', 'aria-label': 'Delete this warm-up', text: '×',
+        onclick: () => removeSet(day, ex, w),
+      }),
+    ]));
+  }
+
   for (let i = 1; i <= planned; i++) {
-    const done = ex.logged.find((s) => s.setIndex === i);
-    const isNext = !done && i === ex.logged.length + 1;
+    const done = working[i - 1];
+    const isNext = !done && i === working.length + 1;
+    // Last time's matching set, so the comparison is in front of you mid-set
+    // rather than in a chart afterwards.
+    const was = prev[i - 1];
+    const lastText = was ? `last ${fmt(was.weight)}×${was.reps}${was.rpe != null ? ` @${was.rpe}` : ''}` : '';
 
     if (done) {
       const v = verdict(done.reps, ex);
+      const beat = was?.reps != null && done.reps != null && done.weight != null && was.weight != null
+        && (done.weight > was.weight || (done.weight === was.weight && done.reps > was.reps));
       rows.append(el('div', { class: 'setrow done ' + v.cls }, [
         el('span', { class: 'sr-i', text: String(i) }),
         el('span', { class: 'sr-main' }, [
-          el('span', { class: 'sr-did', text: `${fmt(done.weight)} lb × ${done.reps}` }),
-          el('span', { class: 'sr-note', text: v.label }),
+          el('span', { class: 'sr-did' }, [
+            `${fmt(done.weight)} lb × ${done.reps}`,
+            beat ? el('span', { class: 'sr-beat', title: 'Beat last time', text: '▲' }) : null,
+          ]),
+          el('span', { class: 'sr-note', text: [v.label, lastText].filter(Boolean).join(' · ') }),
         ]),
         el('span', { class: 'sr-rpe', text: done.rpe != null ? `RPE ${done.rpe}` : '' }),
         done.pain >= 4 ? el('span', { class: 'pill warn', text: `pain ${done.pain}` }) : null,
@@ -356,10 +386,14 @@ function setRows(ex, day) {
         el('span', { class: 'sr-i', text: String(i) }),
         el('span', { class: 'sr-main' }, [
           el('span', { class: 'sr-did', text: `${ex.repTarget} ${ex.unit === 'reps' ? 'reps' : ex.unit}` }),
-          el('span', { class: 'sr-note', text: isNext ? 'up next' : 'to do' }),
+          el('span', { class: 'sr-note', text: [isNext ? 'up next' : 'to do', lastText].filter(Boolean).join(' · ') }),
         ]),
       ]));
     }
+  }
+
+  if (ex.previous) {
+    rows.append(el('p', { class: 'small muted prev-when', text: `"last" is ${ex.previous.date}.` }));
   }
   return rows;
 }
@@ -406,6 +440,20 @@ function entryBody(day, ex, d, redraw) {
   // pre-fill can never be mistaken for something you actually did. After a set
   // it carries your last one forward — that beats the target as a guess — and
   // says so rather than still claiming to be the target.
+  // Warm-up or working. This is not cosmetic: a light set of 5 reads to the
+  // rules as "missed the bottom of the range" and would cost you weight next
+  // week, so warm-ups have to be marked before they are logged.
+  out.push(el('div', { class: 'chips kind-row' }, [
+    el('button', {
+      class: 'chip wide' + (d.kind !== 'warmup' ? ' sel' : ''), text: 'Working set',
+      onclick: () => { d.kind = 'working'; redraw(); },
+    }),
+    el('button', {
+      class: 'chip wide' + (d.kind === 'warmup' ? ' sel warn' : ''), text: 'Warm-up',
+      onclick: () => { d.kind = 'warmup'; redraw(); },
+    }),
+  ]));
+
   const repSource = d.repsTouched
     ? 'yours'
     : ex.logged.length ? 'same as your last set' : 'target — change if different';
@@ -501,9 +549,11 @@ function entryBody(day, ex, d, redraw) {
     }),
   ]));
 
-  const remaining = ex.setsRemaining;
+  const workingDone = ex.logged.filter((s) => s.kind !== 'warmup').length;
   out.push(el('button', {
-    class: 'btn primary huge', text: remaining === 0 ? 'Log an extra set' : `Log set ${ex.logged.length + 1}`,
+    class: 'btn primary huge',
+    text: d.kind === 'warmup' ? 'Log warm-up'
+      : ex.setsRemaining === 0 ? 'Log an extra set' : `Log set ${workingDone + 1}`,
     onclick: (ev) => logSet(ev.currentTarget, day, ex, d),
   }));
 
@@ -521,6 +571,7 @@ async function logSet(button, day, ex, d) {
       rpe: d.rpe,
       painBack: d.back, painHip: d.hip, painShoulder: d.shoulder,
       formClean: d.form,
+      kind: d.kind,
     });
 
     session.lastReply = {
@@ -528,12 +579,15 @@ async function logSet(button, day, ex, d) {
       set: `${fmt(d.weight)} × ${d.reps}`, exercise: ex.name,
     };
 
-    // Rest starts from the confirmed set, not from opening the screen.
-    if (!res.stop) startRest(ex.restSeconds);
+    // Rest starts from the confirmed set, not from opening the screen. A warm-up
+    // does not earn a working-set rest; you are warming up, not recovering.
+    if (!res.stop && d.kind !== 'warmup') startRest(ex.restSeconds);
 
     // Keep the weight (likely the same next set), clear what must be re-answered.
     d.repsTouched = false;
     d.rpe = null;
+    // Warm-up is a per-set choice, never a mode you can get stuck in.
+    d.kind = 'working';
 
     const wasLast = ex.setsRemaining <= 1;
     await ctx.refresh();
@@ -634,7 +688,8 @@ async function openPicker(day, { action, replaces, title }) {
  */
 function openFinish(day) {
   const { el } = ctx;
-  const done = day.exercises.reduce((a, e) => a + e.logged.length, 0);
+  const done = day.exercises.reduce(
+    (a, e) => a + e.logged.filter((s) => s.kind !== 'warmup').length, 0);
   const planned = day.exercises.reduce((a, e) => a + e.sets, 0);
   const picked = { feel: null, notes: '', hurt: false, back: 0, hip: 0, shoulder: 0 };
 
@@ -820,6 +875,7 @@ function draftFor(ex) {
     reps: last?.reps ?? ex.repLow ?? 0,
     repsTouched: false,
     editing: null,
+    kind: 'working',
     rpe: null,
     hurt: false, back: 0, hip: 0, shoulder: 0,
     form: true,

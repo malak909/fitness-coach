@@ -9,6 +9,8 @@
 //   tests:    [ testRow ],   states:   [ stateRow ],
 // }
 
+import { LIBRARY } from './library.mjs';
+import { toReference, fromReference } from './equivalence.mjs';
 import {
   ALL_EXERCISES, MAIN_LIFTS, RUN_PROGRESSION, SESSIONS, WEEK_MAP,
   BLOCK_WEEKS, SESSIONS_PER_WEEK, ATTENDANCE_TARGET, WEEK8_GOALS, GOALS_VERDICT,
@@ -402,4 +404,87 @@ export function blockReview(snap) {
     };
   });
   return { tests, goals: scoreGoals(snap, { asOfWeek: BLOCK_WEEKS }) };
+}
+
+/**
+ * One lift's history as a line you can plot, plus the records worth knowing.
+ *
+ * The thing a general tracker cannot do: a session done on a stand-in still
+ * belongs to this lift's line, converted through the same ratio that set its
+ * target. Swap to dumbbells for a month and the press line keeps climbing
+ * instead of going flat and then jumping when you get a rack back.
+ *
+ * Estimated 1RM is Epley (w x (1 + reps/30)), capped at 12 reps because the
+ * formula stops meaning anything much past that.
+ */
+export function exerciseProgress(snap, key, { includeStandIns = true } = {}) {
+  const ex = ALL_EXERCISES[key] ?? LIBRARY[key] ?? null;
+  if (!ex) return null;
+
+  const e1rm = (w, reps) =>
+    w == null || reps == null || reps < 1 ? null : Math.round(w * (1 + Math.min(reps, 12) / 30));
+
+  const points = [];
+  for (const s of snap.sessions ?? []) {
+    // Sets of this lift, or of whatever stood in for it that day.
+    const direct = (s.sets ?? []).filter(
+      (r) => r.exercise_key === key && (r.kind ?? 'working') !== 'warmup' && r.weight != null,
+    );
+    const standIn = includeStandIns
+      ? (snap.custom ?? [])
+          .filter((c) => c.kind === 'swap' && c.replaces === key && c.date === s.date)
+          .flatMap((c) => (s.sets ?? []).filter(
+            (r) => r.exercise_key === c.exercise_key && (r.kind ?? 'working') !== 'warmup' && r.weight != null,
+          ).map((r) => ({ ...r, via: c.exercise_key })))
+      : [];
+
+    for (const [rows, via] of [[direct, null], [standIn, 'stand-in']]) {
+      if (!rows.length) continue;
+      // The top set carries the day: it is what the rules judged.
+      const top = rows.slice().sort((a, b) => (b.weight - a.weight) || (b.reps - a.reps))[0];
+      const raw = top.weight;
+      const asThisLift = via
+        ? (fromReference(ex, toReference(top.exercise_key, raw)) ?? null)
+        : raw;
+      if (asThisLift == null) continue;
+
+      points.push({
+        date: s.date,
+        week: s.week ?? null,
+        weight: asThisLift,
+        reps: top.reps,
+        rpe: top.rpe,
+        e1rm: e1rm(asThisLift, top.reps),
+        sets: rows.length,
+        volume: rows.reduce((a, r) => a + (r.weight ?? 0) * (r.reps ?? 0), 0),
+        // Converted rather than measured, so a run of substitutions is visible.
+        via: via ? (ALL_EXERCISES[top.exercise_key]?.name ?? LIBRARY[top.exercise_key]?.name ?? top.exercise_key) : null,
+        lifted: via ? raw : null,
+      });
+    }
+  }
+
+  points.sort((a, b) => (a.date < b.date ? -1 : 1));
+  if (!points.length) return { key, name: ex.name, points: [], records: null };
+
+  const best = (pick) => points.reduce((a, p) => ((pick(p) ?? -1) > (pick(a) ?? -1) ? p : a), points[0]);
+  const heaviest = best((p) => p.weight);
+  const strongest = best((p) => p.e1rm);
+  const first = points[0];
+  const last = points[points.length - 1];
+
+  return {
+    key,
+    name: ex.name,
+    points,
+    records: {
+      heaviest: { weight: heaviest.weight, reps: heaviest.reps, date: heaviest.date },
+      bestE1rm: { e1rm: strongest.e1rm, weight: strongest.weight, reps: strongest.reps, date: strongest.date },
+      first: { weight: first.weight, date: first.date },
+      latest: { weight: last.weight, date: last.date },
+      change: first.weight ? Math.round(((last.weight - first.weight) / first.weight) * 100) : null,
+      sessions: points.length,
+      viaStandIn: points.filter((p) => p.via).length,
+    },
+  };
 }

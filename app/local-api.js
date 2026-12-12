@@ -11,7 +11,9 @@ import {
 } from './core/plan.mjs';
 import { restFor } from './core/progression.mjs';
 import { libraryFor } from './core/library.mjs';
-import { weeklyReview, scoreGoals, runGate, blockReview, attendance, liftsForWeek } from './core/analysis.mjs';
+import {
+  weeklyReview, scoreGoals, runGate, blockReview, attendance, liftsForWeek, exerciseProgress,
+} from './core/analysis.mjs';
 import {
   dayPlan, logSet, endSession, fromShorthand, todayISO, sessionKeyForDate, lookupExercise,
 } from './core/engine.mjs';
@@ -165,6 +167,13 @@ const routes = {
   },
 
   'GET /api/library': async (_b, params) => libraryFor(params?.get('for') ?? null),
+
+  // One lift's line, stand-in sessions converted in so the thread is continuous.
+  'GET /api/progress': async (_b, params) => {
+    const d = await requireBlock();
+    const keys = params.get('keys')?.split(',').filter(Boolean) ?? MAIN_LIFTS;
+    return { lifts: keys.map((k) => exerciseProgress(snapOf(d), k)).filter(Boolean) };
+  },
 
   // Change what is on today's card: swap a lift out, add one, drop one.
   'POST /api/session/exercise': async (body) => {

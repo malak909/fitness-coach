@@ -132,6 +132,14 @@ time:
   actually lifted and whether it hit the top of the range, fell inside it, or came
   up short — which is exactly what the progression rules judge. Logged the wrong
   number? Delete the row; the rest renumber.
+- **Last time, beside every set.** Each row carries what you did on that set in the
+  previous session, with a ▲ when you beat it — so the comparison is in front of you
+  mid-set, not in a chart afterwards.
+- **Warm-ups are marked and excluded.** This is not cosmetic. Every logged set used
+  to reach the rules, so a warm-up of 5 reps under the rep range read as "missed the
+  bottom" and could turn a deserved GO UP into a GO DOWN. Warm-ups are now recorded,
+  shown dashed and out of the count, and kept out of the maths — except pain, which
+  still stops the movement wherever it appears.
 - **A weight on day one.** Week 1 used to say "pick a weight at RPE 7", which hands
   the hardest judgement call straight back to you. It now opens with a number
   (`core/starting.mjs`), scaled to your bodyweight on the lifts where that makes
@@ -200,6 +208,12 @@ rule that fired, run volume vs. last week and next week's target, pain trend per
 bodyweight and waist vs. the cut, progress to each week-8 goal, next week's plan and one
 thing to fix.
 
+**Lift progress** (top of Review) — each main lift as a line, top set or estimated
+1RM, with heaviest, best 1RM and where you are now. A session done on a stand-in is
+converted in and drawn as a **hollow** point, so swapping to dumbbells for a month
+shows as the line continuing rather than a gap and a jump — and you can still see
+which points were estimated rather than measured.
+
 **Goals** — the seven minimums scored live. Pain and attendance are marked *blocking*:
 miss either and the verdict says the next block changes exercises, not load, regardless
 of the other five.
@@ -230,6 +244,7 @@ calendar your running is.
 | `core/plan.mjs` | the whole block — sessions, rep ranges, run progression, tests, goals. **Edit here to change the program.** |
 | `core/library.mjs` | the rest of the gym — lifts you can swap in or add, each with its caution |
 | `core/equivalence.mjs` | what one lift is worth in another — the stand-in maths, and what it refuses to convert |
+| `app/chart.js` | the progress line, drawn as SVG from what core/ computed |
 | `core/starting.mjs` | what to put on the bar on day one, so week 1 has a number to calibrate from |
 | `core/progression.mjs` | rules engine, plate math, loading calls, shorthand parser. `loadBreakdown()` is the single source for every way a weight is shown — drawn, spoken or logged |
 | `core/analysis.mjs` | weekly review, goal scoring, run gate — pure, over a snapshot |
@@ -247,6 +262,7 @@ calendar your running is.
 | `selftest-plates.mjs` | `node selftest-plates.mjs` — 87 assertions on plate math and the drawing |
 | `selftest-session.mjs` | `node selftest-session.mjs` — starting weights, swaps, added lifts, corrections |
 | `selftest-equivalence.mjs` | `node selftest-equivalence.mjs` — stand-in weights and the one-thread round trip |
+| `selftest-logging.mjs` | `node selftest-logging.mjs` — warm-ups stay out of the rules, previous sets, progress |
 | `data/coach.db` | PC data. Git-ignored. |
 
 ## Still open (from the doc's own list)

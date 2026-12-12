@@ -15,7 +15,9 @@ import {
 } from './core/plan.mjs';
 import { restFor } from './core/progression.mjs';
 import { libraryFor } from './core/library.mjs';
-import { weeklyReview, scoreGoals, runGate, blockReview, attendance, liftsForWeek } from './core/analysis.mjs';
+import {
+  weeklyReview, scoreGoals, runGate, blockReview, attendance, liftsForWeek, exerciseProgress,
+} from './core/analysis.mjs';
 import {
   dayPlan, logSet, endSession, fromShorthand, todayISO, sessionKeyForDate, lookupExercise,
 } from './core/engine.mjs';
@@ -66,7 +68,7 @@ function persistSet(blockId, writes) {
   const r = writes.set;
   q.insertSet.run(
     log.id, r.exercise_key, r.set_index, r.weight, r.reps, r.rpe,
-    r.pain_back, r.pain_hip, r.pain_shoulder, r.form_clean, r.notes,
+    r.pain_back, r.pain_hip, r.pain_shoulder, r.form_clean, r.kind, r.notes,
   );
   const st = writes.state;
   q.upsertState.run(
@@ -149,6 +151,14 @@ const routes = {
   },
 
   'GET /api/library': (_b, url) => libraryFor(url?.searchParams?.get('for') ?? null),
+
+  // One lift's line, stand-in sessions converted in so the thread is continuous.
+  'GET /api/progress': (_b, url) => {
+    const snap = snapshot();
+    const keys = url.searchParams.get('keys')?.split(',').filter(Boolean)
+      ?? MAIN_LIFTS;
+    return { lifts: keys.map((k) => exerciseProgress(snap, k)).filter(Boolean) };
+  },
 
   // Change what is on today's card: swap a lift out, add one, drop one.
   'POST /api/session/exercise': (body) => {

@@ -52,6 +52,10 @@ CREATE TABLE IF NOT EXISTS set_log (
   pain_hip        INTEGER DEFAULT 0,
   pain_shoulder   INTEGER DEFAULT 0,
   form_clean      INTEGER DEFAULT 1,
+  -- working | warmup. Warm-ups are recorded but must never reach the
+  -- progression rules: a light set of 5 reads as "missed the bottom of the
+  -- range" and would drop next week's weight for no reason.
+  kind            TEXT    NOT NULL DEFAULT 'working',
   notes           TEXT,
   created_at      TEXT    NOT NULL DEFAULT (datetime('now'))
 );
@@ -152,6 +156,7 @@ CREATE TABLE IF NOT EXISTS settings (
 // refuses a duplicate column and there is nothing to do about that but carry on.
 for (const [table, column, decl] of [
   ['session_custom', 'date', `TEXT NOT NULL DEFAULT ''`],
+  ['set_log', 'kind', `TEXT NOT NULL DEFAULT 'working'`],
 ]) {
   const has = db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === column);
   if (!has) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${decl}`);
@@ -192,8 +197,8 @@ export const q = {
   insertSet: db.prepare(
     `INSERT INTO set_log
        (session_log_id, exercise_key, set_index, weight, reps, rpe,
-        pain_back, pain_hip, pain_shoulder, form_clean, notes)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        pain_back, pain_hip, pain_shoulder, form_clean, kind, notes)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ),
   deleteSet: db.prepare(`DELETE FROM set_log WHERE id = ?`),
   setById: db.prepare(`SELECT * FROM set_log WHERE id = ?`),
