@@ -196,3 +196,38 @@ export const LIBRARY_GROUPS = [
   { label: 'Arms', keys: ['bb_curl', 'db_curl', 'skull_crusher', 'overhead_triceps'] },
   { label: 'Core', keys: ['plank', 'dead_bug', 'cable_crunch', 'side_plank'] },
 ];
+
+import { movementOf, FAMILIES, sameFamily } from './equivalence.mjs';
+
+/**
+ * The picker's payload. When swapping a specific lift, the ones that train the
+ * same movement come first and are marked: those are the swaps where the app
+ * can tell you an equivalent weight instead of shrugging. Everything else is
+ * still offered — a swap the app cannot convert is better than not training.
+ */
+export function libraryFor(forKey = null) {
+  const mv = forKey ? movementOf(forKey) : null;
+  const family = mv?.family ?? null;
+  const same = [];
+
+  if (family) {
+    for (const key of Object.keys(LIBRARY)) {
+      if (key !== forKey && sameFamily(forKey, key)) same.push(key);
+    }
+  }
+
+  const groups = [];
+  if (same.length) {
+    groups.push({
+      label: `Same movement — ${FAMILIES[family].label}`,
+      keys: same,
+      convertible: true,
+    });
+  }
+  for (const g of LIBRARY_GROUPS) {
+    const keys = g.keys.filter((k) => !same.includes(k) && k !== forKey);
+    if (keys.length) groups.push({ ...g, keys });
+  }
+
+  return { library: LIBRARY, groups, forKey, movement: family ? FAMILIES[family].label : null };
+}

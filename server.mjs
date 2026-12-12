@@ -14,7 +14,7 @@ import {
   BLOCK_WEEKS, MAIN_LIFTS, weekOf,
 } from './core/plan.mjs';
 import { restFor } from './core/progression.mjs';
-import { LIBRARY, LIBRARY_GROUPS } from './core/library.mjs';
+import { libraryFor } from './core/library.mjs';
 import { weeklyReview, scoreGoals, runGate, blockReview, attendance, liftsForWeek } from './core/analysis.mjs';
 import {
   dayPlan, logSet, endSession, fromShorthand, todayISO, sessionKeyForDate, lookupExercise,
@@ -148,7 +148,7 @@ const routes = {
     return { ok: true, removed: body.id, block: block.id };
   },
 
-  'GET /api/library': () => ({ library: LIBRARY, groups: LIBRARY_GROUPS }),
+  'GET /api/library': (_b, url) => libraryFor(url?.searchParams?.get('for') ?? null),
 
   // Change what is on today's card: swap a lift out, add one, drop one.
   'POST /api/session/exercise': (body) => {
@@ -158,7 +158,7 @@ const routes = {
     const { action, exerciseKey, replaces } = body;
 
     if (action === 'undo') {
-      q.dropCustomFor.run(block.id, sessionKey, exerciseKey);
+      q.dropCustomFor.run(block.id, date, exerciseKey);
       return { ok: true, undone: exerciseKey };
     }
     if (!['add', 'swap', 'remove'].includes(action)) {
@@ -167,7 +167,7 @@ const routes = {
     if (action !== 'remove' && !lookupExercise(exerciseKey)) {
       throw Object.assign(new Error(`no exercise called "${exerciseKey}"`), { status: 400 });
     }
-    q.addCustom.run(block.id, sessionKey, action, exerciseKey, replaces ?? null);
+    q.addCustom.run(block.id, sessionKey, date, action, exerciseKey, replaces ?? null);
     return { ok: true, action, exerciseKey, replaces: replaces ?? null };
   },
 
@@ -267,6 +267,8 @@ const routes = {
       awaitingPain: snap.cardio.filter((r) => r.type === 'run' && r.next_morning_pain == null),
       lifts: liftsForWeek(snap, week),
       checkinToday: snap.checkins.some((c) => c.date === todayISO()),
+      // Bodyweight and waist are a monthly measurement, not a daily chore.
+      lastWeighIn: snap.checkins.filter((c) => c.bodyweight != null).map((c) => c.date).sort().pop() ?? null,
     };
   },
 

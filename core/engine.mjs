@@ -11,6 +11,7 @@ import {
   prescribe, summarize, decide, loadingCall, loadBreakdown, restFor, increment, setPain, parseShorthand,
 } from './progression.mjs';
 import { LIBRARY } from './library.mjs';
+import { equivalentTarget, toReference, fromReference, learnedRatio } from './equivalence.mjs';
 import { runGate } from './analysis.mjs';
 
 export const todayISO = () => {
@@ -39,10 +40,13 @@ export function lookupExercise(key) {
  * `custom` rows are applied in the order they were made, so a swap of a swap
  * does what you would expect.
  */
-export function sessionExercises(snap, sessionKey) {
+export function sessionExercises(snap, sessionKey, dateISO = null) {
   const base = SESSIONS[sessionKey]?.exercises ?? [];
   const mods = (snap.custom ?? [])
-    .filter((c) => c.session_key === sessionKey)
+    // A swap is "the rack was busy today", not a change to the program, so it
+    // applies to its own day only. Rows written before dates existed carry an
+    // empty date and still apply to their session, which is what they meant.
+    .filter((c) => c.session_key === sessionKey && (!c.date || !dateISO || c.date === dateISO))
     .sort((a, b) => (a.id ?? 0) - (b.id ?? 0));
 
   let list = base.map((e) => ({ ...e }));
@@ -56,9 +60,17 @@ export function sessionExercises(snap, sessionKey) {
     if (list.some((e) => e.key === def.key)) continue;  // already there, nothing to do
     if (m.kind === 'swap') {
       const i = list.findIndex((e) => e.key === m.replaces);
-      // Keep the slot's set count: you swapped the movement, not the dose.
-      if (i >= 0) list[i] = { ...def, sets: list[i].sets, replacedKey: m.replaces, replacedName: list[i].name };
-      else list.push({ ...def, added: true });
+      // Keep the slot's set count and rep range: you swapped the implement, not
+      // the dose. Keeping the reps is also what makes the equivalent weight
+      // mean anything — "the same thing with dumbbells" is same reps, matched load.
+      if (i >= 0) {
+        list[i] = {
+          ...def,
+          sets: list[i].sets,
+          repLow: list[i].repLow, repHigh: list[i].repHigh,
+          replacedKey: m.replaces, replacedName: list[i].name,
+        };
+      } else list.push({ ...def, added: true });
     } else if (m.kind === 'add') {
       list.push({ ...def, added: true });
     }
@@ -75,12 +87,44 @@ export function dayPlan(snap, dateISO = todayISO()) {
   const loggedSets = log?.sets ?? [];
   const gate = runGate(snap, week);
 
-  const exercises = sessionExercises(snap, sessionKey).map((ex) => {
+  const exercises = sessionExercises(snap, sessionKey, dateISO).map((ex) => {
     const st = snap.states.find((s) => s.exercise_key === ex.key);
     const p = prescribe(ex, st, week, { bodyweight: block.start_weight });
     const done = loggedSets.filter((s) => s.exercise_key === ex.key);
+
+    // A lift standing in for another takes its target from that lift's thread,
+    // translated into this implement. That is the whole point of a swap: you
+    // are not starting a new exercise, you are chasing the same number with
+    // whatever was free. equivalentTarget() prefers a ratio measured from this
+    // person's own logs over any published one.
+    let standsIn = null;
+    if (ex.replacedKey) {
+      const original = lookupExercise(ex.replacedKey);
+      const origState = snap.states.find((s) => s.exercise_key === ex.replacedKey);
+      const origWeight = origState?.working_weight
+        ?? (original ? prescribe(original, null, week, { bodyweight: block.start_weight }).weight : null);
+      const eq = original ? equivalentTarget(snap, original, origWeight, ex) : null;
+      if (eq) {
+        standsIn = {
+          key: ex.replacedKey, name: original.name,
+          theirWeight: origWeight,
+          theirCall: origWeight != null ? loadBreakdown(original, origWeight).plain : null,
+          ...eq,
+        };
+        // Only override when nothing has been logged here today; once you have
+        // lifted, what is on the bar is what you chose, not what we suggested.
+        if (eq.weight != null && !done.length) {
+          p.weight = eq.weight;
+          p.suggested = true;
+          p.breakdown = loadBreakdown(ex, eq.weight);
+          p.call = p.breakdown.text;
+        }
+      }
+    }
+
     return {
       ...p,
+      standsIn,
       logged: done.map((s) => ({
         id: s.id, setIndex: s.set_index, weight: s.weight, reps: s.reps, rpe: s.rpe,
         painBack: s.pain_back, painHip: s.pain_hip, painShoulder: s.pain_shoulder,
@@ -241,6 +285,18 @@ export function fromShorthand(line, dateISO = todayISO(), snap = { custom: [] })
   };
 }
 
+/**
+ * Translate a stand-in's settled weight back into the lift it replaced, using
+ * the same ratio that set its target so the round trip is consistent. Returns
+ * null when no honest conversion exists — a machine stack is not bench pounds.
+ */
+function backToOriginal(snap, standIn, standInWeight, original) {
+  const learned = learnedRatio(snap, original.key, standIn.key);
+  if (learned) return Math.round(standInWeight * learned.ratio);
+  const ref = toReference(standIn.key, standInWeight);
+  return ref == null ? null : fromReference(original, ref);
+}
+
 /** "end session": apply the rules, produce tracker rows and the writes to persist. */
 export function endSession(snap, { date = todayISO(), sessionKey, status, notes } = {}) {
   const key = sessionKey || sessionKeyForDate(date);
@@ -254,9 +310,10 @@ export function endSession(snap, { date = todayISO(), sessionKey, status, notes 
   const decisions = [];
   const redFlags = [];
   const stateWrites = [];
+  const substitutions = [];
 
   // `key`, not `sessionKey`: the argument is optional and is resolved above.
-  const effective = sessionExercises(snap, key);
+  const effective = sessionExercises(snap, key, date);
   for (const ex of effective) {
     const mine = sets.filter((s) => s.exercise_key === ex.key);
     if (!mine.length) continue;
@@ -295,14 +352,45 @@ export function endSession(snap, { date = todayISO(), sessionKey, status, notes 
     if (d.redFlag) redFlags.push(`${ex.name}: pain ${current.maxPain}/10 — stop and get it checked.`);
 
     const st = snap.states.find((s) => s.exercise_key === ex.key);
+    const settled = d.rule === 'STOP' ? current.weight : d.nextWeight;
     stateWrites.push({
       exercise_key: ex.key,
-      working_weight: d.rule === 'STOP' ? current.weight : d.nextWeight,
+      working_weight: settled,
       week1_weight: week === 1 ? current.weight : (st?.week1_weight ?? null),
       last_decision: d.rule,
       last_reason: d.reason,
       swapped_to: d.swapTo ?? null,
     });
+
+    // One thread per movement. A lift done as a stand-in still advances the
+    // lift it replaced, translated back through the same ratio that set its
+    // target — otherwise a month of "the rack was busy" leaves your bench
+    // showing no progress at all, which is simply false.
+    if (ex.replacedKey && settled != null) {
+      const original = lookupExercise(ex.replacedKey);
+      const origState = snap.states.find((s) => s.exercise_key === ex.replacedKey);
+      const back = original ? backToOriginal(snap, ex, settled, original) : null;
+      if (back != null) {
+        stateWrites.push({
+          exercise_key: ex.replacedKey,
+          working_weight: back,
+          week1_weight: week === 1 ? back : (origState?.week1_weight ?? null),
+          last_decision: d.rule,
+          last_reason: `From ${ex.name} standing in for it: ${d.reason}`,
+          swapped_to: null,
+        });
+        substitutions.push({
+          did: ex.name, instead_of: original.name,
+          lifted: current.weight, counts_as: back, rule: d.rule,
+        });
+      } else {
+        // No honest conversion. Say so rather than guessing a bench number.
+        substitutions.push({
+          did: ex.name, instead_of: original?.name ?? ex.replacedKey,
+          lifted: current.weight, counts_as: null, rule: d.rule,
+        });
+      }
+    }
   }
 
   const finalStatus = status
@@ -326,7 +414,7 @@ export function endSession(snap, { date = todayISO(), sessionKey, status, notes 
       dailyRows,
       cardioRow: snap.cardio.filter((c) => c.date === date),
       checkinRow: snap.checkins.find((c) => c.date === date) ?? null,
-      decisions, redFlags, summary,
+      decisions, redFlags, summary, substitutions,
     },
     writes: { sessionId: log.id, date, sessionKey: key, status: finalStatus, notes: notes || null, states: stateWrites },
   };

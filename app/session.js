@@ -266,9 +266,50 @@ function loadPanelBody(day, ex, d, redraw) {
 
   if (ex.notes) out.push(el('p', { class: 'small muted', text: ex.notes }));
 
+  if (ex.standsIn) out.push(standsInPanel(ex, ex.standsIn));
   out.push(setRows(ex, day));
 
   return out.filter(Boolean);
+}
+
+/**
+ * The answer to "the benches were busy, what gets me the same thing?"
+ *
+ * Shows the lift being stood in for, where you are on it, what that works out
+ * to here, and — always — where the number came from. A ratio measured from
+ * your own logs and one copied off a chart are not the same claim, and the
+ * screen should not present them as if they were.
+ */
+function standsInPanel(ex, s) {
+  const { el } = ctx;
+  const unit = ex.perSide || ex.load === 'db' ? ' each hand' : '';
+
+  return el('div', { class: 'standsin ' + s.basis }, [
+    el('div', { class: 'si-head' }, [
+      el('span', { class: 'lbl', text: 'Standing in for' }),
+      el('strong', { text: s.name }),
+      s.theirCall ? el('span', { class: 'muted small', text: ` · ${s.theirCall}` }) : null,
+    ]),
+
+    s.weight != null
+      ? el('div', { class: 'si-goal' }, [
+          el('div', { class: 'si-target' }, [
+            el('span', { class: 'lbl', text: 'Your goal here' }),
+            el('strong', { text: `${fmt(s.weight)} lb${unit} × ${ex.repTarget}` }),
+          ]),
+          el('div', { class: 'si-basis', text: s.confidence }),
+          s.note ? el('p', { class: 'small muted', text: s.note }) : null,
+          el('p', { class: 'si-pay', text: `Hit that and it counts as ${fmt(s.theirWeight)} lb on ${s.name.toLowerCase()}.` }),
+        ])
+      : el('div', { class: 'si-goal' }, [
+          el('div', { class: 'si-target' }, [
+            el('span', { class: 'lbl', text: 'Your goal here' }),
+            el('strong', { text: `${ex.repTarget} reps at the same effort` }),
+          ]),
+          el('div', { class: 'si-basis', text: s.confidence }),
+          s.note ? el('p', { class: 'small muted', text: s.note }) : null,
+        ]),
+  ]);
 }
 
 /**
@@ -541,7 +582,9 @@ async function openPicker(day, { action, replaces, title }) {
   const { el } = ctx;
   let cat;
   try {
-    cat = await ctx.api('/api/library');
+    // Asking "for" the lift being replaced puts the same-movement options
+    // first — the ones where an equivalent weight can actually be worked out.
+    cat = await ctx.api(`/api/library${replaces ? `?for=${encodeURIComponent(replaces)}` : ''}`);
   } catch (e) {
     return ctx.toast(e.message, 'stop');
   }
@@ -555,7 +598,10 @@ async function openPicker(day, { action, replaces, title }) {
   ]));
 
   for (const g of cat.groups) {
-    body.append(el('h3', { class: 'sheet-group', text: g.label }));
+    body.append(el('h3', { class: 'sheet-group' + (g.convertible ? ' convertible' : ''), text: g.label }));
+    if (g.convertible) {
+      body.append(el('p', { class: 'small muted sheet-hint', text: 'These train the same thing, so the app can tell you the weight that matches where you are.' }));
+    }
     for (const key of g.keys) {
       const def = cat.library[key];
       if (!def) continue;
@@ -590,7 +636,7 @@ function openFinish(day) {
   const { el } = ctx;
   const done = day.exercises.reduce((a, e) => a + e.logged.length, 0);
   const planned = day.exercises.reduce((a, e) => a + e.sets, 0);
-  const picked = { feel: null, notes: '' };
+  const picked = { feel: null, notes: '', hurt: false, back: 0, hip: 0, shoulder: 0 };
 
   const sheet = el('div', { class: 'sheet-wrap', onclick: (e) => { if (e.target === sheet) sheet.remove(); } });
   const body = el('div', { class: 'sheet' });
@@ -625,6 +671,43 @@ function openFinish(day) {
   }
   body.append(feelRow);
 
+  // Pain per set catches what stopped a set. This catches what you are walking
+  // out with — often not the same thing, and it is what the weekly pain trend
+  // and the next session's guidance are actually built from.
+  body.append(el('h3', { class: 'sheet-group', text: 'Anything hurting now?' }));
+  const painWrap = el('div');
+  const drawPain = () => {
+    const kids = [el('div', { class: 'chips' }, [
+      el('button', {
+        class: 'chip wide' + (!picked.hurt ? ' sel ok' : ''), text: 'Nothing',
+        onclick: () => { picked.hurt = false; picked.back = 0; picked.hip = 0; picked.shoulder = 0; drawPain(); },
+      }),
+      el('button', {
+        class: 'chip wide' + (picked.hurt ? ' sel warn' : ''), text: 'Some aches',
+        onclick: () => { picked.hurt = true; drawPain(); },
+      }),
+    ])];
+
+    if (picked.hurt) {
+      for (const [k, label] of [['back', 'Lower back'], ['hip', 'Hips'], ['shoulder', 'Shoulder']]) {
+        kids.push(el('div', { class: 'pain-block' }, [
+          el('div', { class: 'entry-lbl' }, [
+            el('span', { text: label }),
+            el('span', { class: 'pill ' + painClass(picked[k]), text: String(picked[k]) }),
+          ]),
+          el('div', { class: 'scale' }, range(0, 10).map((n) => el('button', {
+            class: (picked[k] === n ? 'sel ' : '') + (n >= 6 ? 'stop' : n >= 4 ? 'warn' : ''),
+            text: String(n),
+            onclick: () => { picked[k] = n; drawPain(); },
+          }))),
+        ]));
+      }
+    }
+    painWrap.replaceChildren(...kids);
+  };
+  drawPain();
+  body.append(painWrap);
+
   body.append(el('h3', { class: 'sheet-group', text: 'What worked, what did not' }));
   const notes = el('textarea', {
     class: 'notes', rows: '3',
@@ -640,7 +723,11 @@ function openFinish(day) {
       sheet.remove();
       const note = [picked.feel ? `Felt ${picked.feel}.` : '', picked.notes.trim()]
         .filter(Boolean).join(' ');
-      ctx.finish({ notes: note || null });
+      ctx.finish({
+        notes: note || null,
+        feel: picked.feel,
+        pain: { back: picked.back, hip: picked.hip, shoulder: picked.shoulder },
+      });
     },
   }));
   body.append(el('button', {

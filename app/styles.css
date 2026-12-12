@@ -542,3 +542,38 @@ button.btn.next-btn {
   background: var(--panel); color: var(--text);
   font: inherit; font-size: 15px; resize: vertical;
 }
+
+/* ---- a lift standing in for another ----
+   "The benches were busy so I did dumbbells." The panel has to say what it is
+   covering for, what that means here, and how much to trust the number. */
+.standsin {
+  margin-top: 14px; padding: 12px;
+  border: 1px solid var(--line); border-radius: 10px;
+  background: var(--panel-2);
+  border-left: 3px solid var(--accent);
+}
+/* A ratio measured from your own training earns a stronger mark than one
+   copied off a chart, and matching effort alone is a different claim again. */
+.standsin.logged { border-left-color: var(--ok); }
+.standsin.table  { border-left-color: var(--accent); }
+.standsin.effort { border-left-color: var(--warn); }
+
+.si-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+.si-head .lbl, .si-target .lbl {
+  font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted);
+}
+.si-goal { margin-top: 10px; }
+.si-target { display: flex; flex-direction: column; gap: 2px; }
+.si-target strong { font-size: 19px; letter-spacing: -.01em; }
+.si-basis {
+  display: inline-block; margin-top: 6px; padding: 3px 8px; border-radius: 6px;
+  font-size: 11.5px; font-weight: 600;
+  background: var(--panel); border: 1px solid var(--line); color: var(--muted);
+}
+.standsin.logged .si-basis { color: var(--ok); border-color: rgba(63,191,127,.45); }
+.standsin.effort .si-basis { color: var(--warn); border-color: rgba(232,163,61,.45); }
+.si-pay { margin: 8px 0 0; font-size: 13.5px; font-weight: 600; }
+
+.ok-text { color: var(--ok); font-weight: 600; }
+.sheet-group.convertible { color: var(--ok); }
+.sheet-hint { margin: -2px 0 8px; }

@@ -65,9 +65,19 @@ sess.configure({
   finish: (opts) => endSessionNow(opts),
 });
 
-async function endSessionNow({ notes = null, status = null } = {}) {
+async function endSessionNow({ notes = null, status = null, feel = null, pain = null } = {}) {
   const date = state.day?.date ?? todayISO();
   try {
+    // How you walked out goes in first, so the weekly pain trend and the next
+    // session's guidance are built from it rather than from a separate daily
+    // form nobody fills in.
+    if (pain || feel) {
+      await api('/api/checkin', {
+        date,
+        painBack: pain?.back ?? 0, painHip: pain?.hip ?? 0, painShoulder: pain?.shoulder ?? 0,
+        notes: notes || null,
+      }).catch(() => { /* the session still ends; the check-in is not the point */ });
+    }
     const res = await api('/api/session/end', { date, notes, status });
     sess.leave();
     showEndSession(res);
@@ -209,10 +219,18 @@ async function viewToday() {
       ]),
     ]));
   }
-  if (!dash.checkinToday) {
+  // Bodyweight and waist are a monthly measurement. Nagging for them daily made
+  // the app about the scale, when the point is the training — and pain now comes
+  // out of the end-of-session review, where you actually notice it.
+  const daysSinceWeighIn = dash.lastWeighIn
+    ? Math.round((Date.parse(todayISO()) - Date.parse(dash.lastWeighIn)) / 86400000)
+    : null;
+  if (daysSinceWeighIn == null || daysSinceWeighIn >= 28) {
     wrap.append(el('div', { class: 'card tight row' }, [
-      el('span', { class: 'small', text: "No check-in today." }),
-      el('button', { class: 'btn sm', text: 'Log it', onclick: () => { state.tab = 'log'; state.logTab = 'checkin'; syncTabs(); render(); } }),
+      el('span', { class: 'small', text: daysSinceWeighIn == null
+        ? 'No bodyweight or waist on record yet.'
+        : `Last weigh-in was ${daysSinceWeighIn} days ago.` }),
+      el('button', { class: 'btn sm', text: 'Measure', onclick: () => { state.tab = 'log'; state.logTab = 'checkin'; syncTabs(); render(); } }),
     ]));
   }
 
@@ -466,6 +484,21 @@ function showEndSession(res) {
     el('h2', { text: 'Summary' }),
     ...res.summary.map((s) => el('p', { class: 'small', text: s })),
   ]));
+
+  // What you actually did instead, and what it counted as. Without this a swap
+  // looks like a gap in the record rather than the same work by another route.
+  if (res.substitutions?.length) {
+    wrap.append(el('div', { class: 'card' }, [
+      el('h2', { text: 'Stand-ins' }),
+      ...res.substitutions.map((s) => el('p', { class: 'small' }, [
+        el('strong', { text: s.did }),
+        el('span', { text: ` instead of ${s.instead_of} — ${fmtW(s.lifted)} lb` }),
+        s.counts_as != null
+          ? el('span', { class: 'ok-text', text: ` · counts as ${fmtW(s.counts_as)} lb on ${s.instead_of.toLowerCase()}` })
+          : el('span', { class: 'muted', text: ' · no honest conversion, so it is logged on its own' }),
+      ])),
+    ]));
+  }
 
   wrap.append(el('div', { class: 'card' }, [
     el('h2', { text: 'Next session' }),

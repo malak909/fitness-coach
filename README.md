@@ -143,12 +143,34 @@ time:
   appear if you say *Some*. The old screen asked for all of that up front — 33 pain
   buttons per set — which is the documented way logging dies.
 - **Swap a lift, or add one.** The rack is taken, the shoulder is complaining, or you
-  want to bench today. Any of those beats not logging. A swap keeps the slot and its
-  set count; an addition is tracked and progressed like anything else. Lifts the
-  block deliberately avoided say so at the moment you pick them.
-- **A review before the rules run.** Finishing asks how it went and what worked,
-  shows anything left unfinished, and only then applies the progression rules and
-  shows what changes next time.
+  want to bench today. Any of those beats not logging. A swap keeps the slot, its set
+  count and its rep range; both are for **that day only** — next week the plan stands
+  as written. Lifts the block deliberately avoided say so at the moment you pick them.
+- **A stand-in tells you what matches.** Swap barbell bench for dumbbells and the
+  screen says: *standing in for barbell bench press, 185 lb · your goal here, 75 lb
+  each hand × 5–8 · hit that and it counts as 185 on the bar.* Strength is **one
+  number per movement**, expressed through whatever was free — so a month of "the
+  racks were busy" doesn't leave your bench showing a flat line.
+
+  Where that number comes from is always stated, because the claims differ:
+
+  | Basis | When | What it means |
+  | --- | --- | --- |
+  | from your own logs | you've done both lifts at a matched effort | the ratio is measured from *your* training |
+  | an estimate to start from | a published ratio exists for the pair | a starting point, corrected by what happens |
+  | match the effort | machines, bodyweight, bands | no honest conversion — same reps, same RPE |
+
+  It will not invent a number for a machine. "Pin 70" isn't 70 lb of anything, and a
+  confident wrong weight is worse than none. Once you've logged both, the first row
+  takes over.
+- **A review before the rules run.** Finishing asks how it went, what worked, and
+  what hurts *now* — which is often not what stopped a set. That answer is what the
+  weekly pain trend and the next session's guidance are built from. It shows anything
+  left unfinished, then applies the rules and tells you what changes next time,
+  including what each stand-in counted as.
+- **Bodyweight and waist are monthly.** They used to be a daily nag, which made the
+  app about the scale. It now asks once every four weeks, and pain comes out of the
+  session review instead.
 - **What the coach said, where you can see it.** The reply and the rest countdown sit
   together in a sticky footer, because the useful half of logging a set is the answer
   that comes back.
@@ -207,6 +229,7 @@ calendar your running is.
 | --- | --- |
 | `core/plan.mjs` | the whole block — sessions, rep ranges, run progression, tests, goals. **Edit here to change the program.** |
 | `core/library.mjs` | the rest of the gym — lifts you can swap in or add, each with its caution |
+| `core/equivalence.mjs` | what one lift is worth in another — the stand-in maths, and what it refuses to convert |
 | `core/starting.mjs` | what to put on the bar on day one, so week 1 has a number to calibrate from |
 | `core/progression.mjs` | rules engine, plate math, loading calls, shorthand parser. `loadBreakdown()` is the single source for every way a weight is shown — drawn, spoken or logged |
 | `core/analysis.mjs` | weekly review, goal scoring, run gate — pure, over a snapshot |
@@ -223,6 +246,7 @@ calendar your running is.
 | `selftest-phone.mjs` | `node selftest-phone.mjs` — the built phone app, end to end |
 | `selftest-plates.mjs` | `node selftest-plates.mjs` — 87 assertions on plate math and the drawing |
 | `selftest-session.mjs` | `node selftest-session.mjs` — starting weights, swaps, added lifts, corrections |
+| `selftest-equivalence.mjs` | `node selftest-equivalence.mjs` — stand-in weights and the one-thread round trip |
 | `data/coach.db` | PC data. Git-ignored. |
 
 ## Still open (from the doc's own list)

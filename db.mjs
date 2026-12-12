@@ -124,6 +124,9 @@ CREATE TABLE IF NOT EXISTS session_custom (
   id           INTEGER PRIMARY KEY AUTOINCREMENT,
   block_id     INTEGER NOT NULL REFERENCES block(id) ON DELETE CASCADE,
   session_key  TEXT    NOT NULL,
+  -- The day it applies to. A swap is "the rack was busy today", not a change
+  -- to the program: tomorrow the plan's lift is back.
+  date         TEXT    NOT NULL DEFAULT '',
   kind         TEXT    NOT NULL,              -- add | swap | remove
   exercise_key TEXT    NOT NULL,
   replaces     TEXT,                          -- the plan lift a swap stands in for
@@ -143,6 +146,16 @@ CREATE TABLE IF NOT EXISTS settings (
   value TEXT
 );
 `);
+
+// CREATE TABLE IF NOT EXISTS leaves an existing table alone, so a database made
+// before a column existed needs it added. Harmless to run every start: SQLite
+// refuses a duplicate column and there is nothing to do about that but carry on.
+for (const [table, column, decl] of [
+  ['session_custom', 'date', `TEXT NOT NULL DEFAULT ''`],
+]) {
+  const has = db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === column);
+  if (!has) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${decl}`);
+}
 
 // ---------- helpers ----------
 
@@ -224,13 +237,13 @@ export const q = {
 
   customInBlock: db.prepare(`SELECT * FROM session_custom WHERE block_id = ? ORDER BY id`),
   addCustom: db.prepare(
-    `INSERT INTO session_custom (block_id, session_key, kind, exercise_key, replaces)
-     VALUES (?, ?, ?, ?, ?)`,
+    `INSERT INTO session_custom (block_id, session_key, date, kind, exercise_key, replaces)
+     VALUES (?, ?, ?, ?, ?, ?)`,
   ),
   dropCustom: db.prepare(`DELETE FROM session_custom WHERE block_id = ? AND id = ?`),
   // Undoing a swap means removing the row that made it, not adding another.
   dropCustomFor: db.prepare(
-    `DELETE FROM session_custom WHERE block_id = ? AND session_key = ? AND exercise_key = ?`,
+    `DELETE FROM session_custom WHERE block_id = ? AND date = ? AND exercise_key = ?`,
   ),
 
   stateFor: db.prepare(`SELECT * FROM exercise_state WHERE block_id = ? AND exercise_key = ?`),

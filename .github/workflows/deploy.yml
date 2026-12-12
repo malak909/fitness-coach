@@ -41,6 +41,9 @@ jobs:
       - name: Check starting weights, swaps and corrections
         run: node selftest-session.mjs
 
+      - name: Check exercise equivalence and stand-ins
+        run: node selftest-equivalence.mjs
+
       - name: Make sure no personal details are being published
         run: |
           if grep -rniE 'clay kaserne|wiesbaden|malak' dist/; then

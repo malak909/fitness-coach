@@ -10,7 +10,7 @@ import {
   BLOCK_WEEKS, MAIN_LIFTS, weekOf,
 } from './core/plan.mjs';
 import { restFor } from './core/progression.mjs';
-import { LIBRARY, LIBRARY_GROUPS } from './core/library.mjs';
+import { libraryFor } from './core/library.mjs';
 import { weeklyReview, scoreGoals, runGate, blockReview, attendance, liftsForWeek } from './core/analysis.mjs';
 import {
   dayPlan, logSet, endSession, fromShorthand, todayISO, sessionKeyForDate, lookupExercise,
@@ -164,7 +164,7 @@ const routes = {
     return { ok: true, removed: body.id };
   },
 
-  'GET /api/library': async () => ({ library: LIBRARY, groups: LIBRARY_GROUPS }),
+  'GET /api/library': async (_b, params) => libraryFor(params?.get('for') ?? null),
 
   // Change what is on today's card: swap a lift out, add one, drop one.
   'POST /api/session/exercise': async (body) => {
@@ -175,7 +175,7 @@ const routes = {
     d.custom ||= [];
 
     if (action === 'undo') {
-      d.custom = d.custom.filter((c) => !(c.session_key === sessionKey && c.exercise_key === exerciseKey));
+      d.custom = d.custom.filter((c) => !(c.date === date && c.exercise_key === exerciseKey));
       await store.save();
       return { ok: true, undone: exerciseKey };
     }
@@ -183,7 +183,7 @@ const routes = {
     if (action !== 'remove' && !lookupExercise(exerciseKey)) fail(`no exercise called "${exerciseKey}"`, 400);
 
     d.custom.push({
-      id: d.seq++, session_key: sessionKey, kind: action,
+      id: d.seq++, session_key: sessionKey, date, kind: action,
       exercise_key: exerciseKey, replaces: replaces ?? null,
       created_at: new Date().toISOString(),
     });
@@ -312,6 +312,8 @@ const routes = {
       awaitingPain: d.cardio.filter((r) => r.type === 'run' && r.next_morning_pain == null),
       lifts: liftsForWeek(snapOf(d), week),
       checkinToday: d.checkins.some((c) => c.date === todayISO()),
+      // Bodyweight and waist are a monthly measurement, not a daily chore.
+      lastWeighIn: d.checkins.filter((c) => c.bodyweight != null).map((c) => c.date).sort().pop() ?? null,
     };
   },
 

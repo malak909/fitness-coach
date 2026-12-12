@@ -153,11 +153,18 @@ const mon = '2026-12-07';
   ok('the decision names its rule', ['HOLD', 'GO UP', 'GO DOWN', 'SWAP', 'STOP'].includes(d.rule), d?.rule);
   ok('the session notes are kept', end.notes?.includes('Felt solid') ?? true);
 
-  // And next week it should prescribe from what was lifted, not from scratch.
+  // A swap or an addition is "the rack was busy today", not an edit to the
+  // program: next week the plan stands as written.
   const next = await api('/api/day?date=2026-12-14');
-  const bench = next.exercises.find((e) => e.key === 'bb_bench');
-  ok('the added lift carries into the next session', !!bench);
-  ok('and is prescribed from what was actually lifted', bench.weight === 185 && !bench.suggested, String(bench.weight));
+  ok('an added lift does not silently join the program',
+    !next.exercises.some((e) => e.key === 'bb_bench'));
+
+  // But the numbers are remembered — add it again and it picks up where it left off.
+  await api('/api/session/exercise', { date: '2026-12-14', action: 'add', exerciseKey: 'bb_bench' });
+  const again = await api('/api/day?date=2026-12-14');
+  const bench = again.exercises.find((e) => e.key === 'bb_bench');
+  ok('adding it again resumes from what was actually lifted',
+    bench.weight === 185 && !bench.suggested, String(bench.weight));
 }
 
 console.log(process.exitCode ? '\nSome session checks FAILED.' : '\nAll session checks passed.');
