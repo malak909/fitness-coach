@@ -196,7 +196,7 @@ export function ffeLogSet(snap, input) {
     reply = `Failed at ${aReps} — that weight is heavy for the 12–15 window. Next set: ${loadBreakdown(ex, down, { equipment }).plain}.`;
   } else {
     const b = bReps != null ? ` + ${bReps}` : '';
-    reply = `Set ${setsSoFar} in: ${aReps}${b} reps. Rest 60 seconds max, then set ${setsSoFar + 1}.`;
+    reply = `Set ${setsSoFar} in: ${aReps} on the 1st move${bReps != null ? ` + ${bReps} on the 2nd` : ''}. Rest 60 seconds max, then set ${setsSoFar + 1}.`;
   }
 
   return {

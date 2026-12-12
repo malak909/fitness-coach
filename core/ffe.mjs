@@ -238,7 +238,7 @@ for (const w of FFE_WORKOUTS) {
 
 export const FFE_WHY_NOTE =
   'The article gives the principle — the second move is an easier, stronger position of the same movement, '
-  + 'so the same weight keeps going — and two examples. The "why the drop" lines apply that principle to each pair; '
+  + 'so the same weight keeps going — and two examples. The "why the 2nd move works" lines apply that principle to each pair; '
   + 'they are coaching notes, not Jim\'s own words.';
 
 // After the most recent finished workout, the next in the 1-5 cycle. Works

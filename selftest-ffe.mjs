@@ -59,7 +59,7 @@ ok('two extended sets per pair', day.pairs[0].setsTarget === 2);
 const chest = pairKey(1, 'Chest');
 let r = ffeLogSet(snap, { date: d1, workout: 1, pairKey: chest, weight: 50, aReps: 14, bReps: 7 });
 persist(r.writes);
-ok('set one lands with a rest call', r.reply.reply.includes('Rest 60 seconds max'), r.reply.reply);
+ok('set one lands with a rest call', r.reply.reply.includes('Rest 60 seconds max') && r.reply.reply.includes('2nd'), r.reply.reply);
 
 day = ffeDay(snap, d1);
 ok('the set shows on the card', day.pairs[0].logged.length === 1);

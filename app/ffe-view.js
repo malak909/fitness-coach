@@ -44,7 +44,7 @@ function stepperRow(label, value, { step = 1, min = 0, onSet }) {
   const build = () => {
     row.innerHTML = '';
     row.append(
-      el('span', { class: 'small', style: 'flex:0 0 52px;font-weight:600', text: label }),
+      el('span', { class: 'small', style: 'flex:0 0 66px;font-weight:600', text: label }),
       el('button', {
         class: 'step-btn', text: '−', 'aria-label': `Less ${label}`,
         onclick: () => onSet(Math.max(min, (value ?? 0) - step)),
@@ -99,7 +99,7 @@ function feltPanel(key, redraw) {
 export async function viewFfeToday() {
   const { el, api, toast, render, setTopbar } = C;
   const day = await api(picked ? `/api/ffe/day?workout=${picked}` : '/api/ffe/day');
-  setTopbar(day.cycle, 'full body · 12–15 reps, then the drop move to failure');
+  setTopbar(day.cycle, '1st move to failure, then the 2nd — same weight');
   const wrap = el('div');
 
   wrap.append(workoutSwitcher(day));
@@ -229,11 +229,18 @@ function pairCard(day, pair) {
     }),
   ]));
 
-  card.append(el('div', { style: 'font-size:14.5px;font-weight:600;margin-top:4px', text: pair.aName }));
-  card.append(el('div', { class: 'small muted', text: `then ${pair.bName} — same weight, no rest, to failure` }));
+  const moveLine = (num, name, note) => el('div', { style: 'display:flex;gap:9px;align-items:baseline;margin-top:5px' }, [
+    el('span', { class: 'pill accent', style: 'flex:0 0 auto', text: num }),
+    el('div', {}, [
+      el('div', { style: 'font-size:14.5px;font-weight:600', text: name }),
+      el('div', { class: 'small muted', text: note }),
+    ]),
+  ]);
+  card.append(moveLine('1st', pair.aName, 'Until you can\'t do another rep — aim to fail at 12–15'));
+  card.append(moveLine('2nd', pair.bName, 'Straight away: same weight, no rest, until you can\'t do another'));
   if (pair.why) {
     card.append(el('div', { class: 'small', style: 'margin-top:4px;padding:6px 9px;border-left:3px solid var(--accent);background:var(--panel-2, rgba(127,127,127,.08));border-radius:4px' }, [
-      el('strong', { text: 'Why the drop: ' }), pair.why,
+      el('strong', { text: 'Why the 2nd move works: ' }), pair.why,
     ]));
   }
   if (pair.caution) card.append(el('div', { class: 'small warn-text', style: 'margin-top:3px', text: pair.caution }));
@@ -249,7 +256,7 @@ function pairCard(day, pair) {
 
   for (const s of pair.logged) {
     card.append(el('div', { class: 'small', style: 'margin:2px 0' , text:
-      `✓ ${fmt(s.weight)} lb — ${fmt(s.aReps)} reps, then ${s.bReps != null ? fmt(s.bReps) + ' on the drop move' : 'drop move not logged'}${s.pain >= 4 ? ` · pain ${s.pain}/10` : ''}` }));
+      `✓ ${fmt(s.weight)} lb — ${fmt(s.aReps)} reps, then ${s.bReps != null ? fmt(s.bReps) + ' on the 2nd move' : '2nd move not logged'}${s.pain >= 4 ? ` · pain ${s.pain}/10` : ''}` }));
   }
 
   if (d.coach) card.append(el('p', { class: 'small', style: 'margin:6px 0 0;color:var(--accent)', text: d.coach }));
@@ -273,8 +280,8 @@ function pairCard(day, pair) {
       onSet: (v) => { d.weight = v; redraw(); },
     }));
   }
-  card.append(stepperRow('Reps', d.aReps, { step: 1, min: 0, onSet: (v) => { d.aReps = v; redraw(); } }));
-  card.append(stepperRow('Drop', d.bReps, { step: 1, min: 0, onSet: (v) => { d.bReps = v; redraw(); } }));
+  card.append(stepperRow('1st reps', d.aReps, { step: 1, min: 0, onSet: (v) => { d.aReps = v; redraw(); } }));
+  card.append(stepperRow('2nd reps', d.bReps, { step: 1, min: 0, onSet: (v) => { d.bReps = v; redraw(); } }));
 
   if (d.felt) card.append(feltPanel(pair.key, redraw));
 
@@ -406,7 +413,7 @@ export async function viewFfePlan(equipmentCard) {
       'Five full-body workouts, meant for consecutive days. The article does not say what to do on '
       + 'days six and seven, so this app simply serves the next workout in the cycle whenever you show up.' }),
     el('p', { class: 'small muted', text:
-      'Why the drop, on each pair: the article gives the principle — the second move is an easier, stronger '
+      'Why the 2nd move works, on each pair: the article gives the principle — the second move is an easier, stronger '
       + 'position of the same movement, so the same weight keeps going — and two examples. The line on each pair '
       + 'applies that principle; they are coaching notes, not Jim\'s own words.' }),
     el('p', { class: 'small muted', text: p.rules.source }),
@@ -422,7 +429,7 @@ export async function viewFfePlan(equipmentCard) {
         ]),
         el('div', { class: 'small', text: pr.a.name }),
         el('div', { class: 'small muted', text: `then ${pr.b.name}` }),
-        pr.why ? el('div', { class: 'small', style: 'margin-top:3px', text: 'Why the drop: ' + pr.why }) : null,
+        pr.why ? el('div', { class: 'small', style: 'margin-top:3px', text: 'Why the 2nd move works: ' + pr.why }) : null,
       ]));
     }
     body.append(el('p', { class: 'small muted', style: 'margin:6px 0 0', text:

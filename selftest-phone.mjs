@@ -228,7 +228,7 @@ ok('ten pairings on the card', fday.pairs.length === 10);
 
 const chestKey = fday.pairs[0].key;
 let fr = await api('/api/ffe/set', { date: '2026-12-21', workout: 1, pairKey: chestKey, weight: 50, aReps: 14, bReps: 7 }, 'POST');
-ok('an extended set logs with a rest call', fr.reply.includes('Rest 60 seconds'), fr.reply);
+ok('an extended set logs with a rest call', fr.reply.includes('Rest 60 seconds') && fr.reply.includes('1st move'), fr.reply);
 fr = await api('/api/ffe/set', { date: '2026-12-21', workout: 1, pairKey: chestKey, weight: 50, aReps: 16, bReps: 6 }, 'POST');
 ok('second set closes the muscle', fr.reply.includes('Chest done'), fr.reply);
 
