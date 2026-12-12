@@ -37,6 +37,8 @@ self.addEventListener('fetch', (e) => {
 
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  // How the app learns a newer version exists: never answered from a cache.
+  if (url.pathname.endsWith('/version.json')) return;
 
   // Navigations: serve the shell from cache so launching offline works, and
   // refresh it in the background when there is a connection.

@@ -2,6 +2,12 @@ plugins {
     id("com.android.application")
 }
 
+// The release number lives in ../version.txt (e.g. 1.7), shared with the web
+// build. Every APK used to say versionCode 1 / "1.0", so neither Android nor a
+// person could tell one release from another. 1.7 -> versionCode 107.
+val release: String = rootProject.file("../version.txt").readText().trim()
+val releaseCode: Int = release.split(".").let { (major, minor) -> major.toInt() * 100 + minor.toInt() }
+
 android {
     namespace = "com.tonymalak.fitnesscoach"
     compileSdk = 37
@@ -12,8 +18,8 @@ android {
         // how the backup export saves its file.
         minSdk = 29
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = releaseCode
+        versionName = release
     }
 
     buildTypes {

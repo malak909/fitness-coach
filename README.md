@@ -76,8 +76,26 @@ Consequences worth knowing:
   MediaStore. Import needs `onShowFileChooser` for the same reason.
 - **It is signed with the debug key**, which is fine for sideloading. A Play
   Store upload would need a real keystore.
-- **No auto-update.** The web app redeploys itself on push; a new APK has to be
-  built and reinstalled.
+- **No auto-update.** It has no internet permission, so a new APK has to be built
+  and reinstalled. Plan → App version shows which one is installed.
+
+## Versions and updates
+
+`version.txt` holds the release number (`1.7`). Bump it for every release: the
+web build, the PC build and the APK all read it (the APK's versionCode is
+`major × 100 + minor`, so 1.7 is 107 and every release installs as an update).
+
+Every build also stamps a fingerprint of the app's files into `build-info.js`
+and `dist/version.json`. The web app compares the two when it opens and every
+time it comes back to the foreground; when the server has a newer build, a
+**New version ready — Update now** bar appears under the header. Opening the
+app fresh loads the new version by itself within a couple of seconds. Neither
+path touches the logs: they live in IndexedDB, and an update only replaces the
+offline copy of the app's files.
+
+The build refuses to finish if any shipped module imports a file that did not
+ship, in any of the three targets — the PC app once sat on "Loading…" because
+its file list was kept by hand.
 
 Build requirements: Android Studio (for its bundled JDK and the SDK), SDK
 platform 37 and build-tools 36. Verified on AGP 9.5.3 / Gradle 9.9.4 / JDK 25.

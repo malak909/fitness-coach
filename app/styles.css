@@ -49,7 +49,8 @@ body {
 /* ---- bottom tabs ---- */
 #tabs {
   position: fixed; bottom: 0; left: 0; right: 0; z-index: 20;
-  display: grid; grid-template-columns: repeat(5, 1fr);
+  /* One column per tab, however many there are (three now, five once). */
+  display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
   background: var(--panel); border-top: 1px solid var(--line);
   padding-bottom: env(safe-area-inset-bottom);
 }
@@ -198,6 +199,17 @@ pre {
   max-width: 730px; margin: 0 auto;
 }
 .installbar span { flex: 1; }
+
+/* "A new version is ready" — under the header, impossible to miss. */
+.updatebar {
+  position: sticky; top: calc(57px + env(safe-area-inset-top)); z-index: 19;
+  display: flex; align-items: center; gap: 10px;
+  margin: 0; padding: 9px 14px;
+  background: var(--panel); border-bottom: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+}
+.updatebar span { flex: 1; font-size: 14px; font-weight: 600; }
+body.shell .updatebar { top: 57px; }
 
 #tb-net {
   align-self: flex-start; margin-top: 2px;

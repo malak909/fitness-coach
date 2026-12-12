@@ -8,6 +8,7 @@ import { lineChart } from './chart.js';
 import { loadBreakdown } from './core/progression.mjs';
 import { mountFfe, viewFfeToday, viewFfePlan, viewFfeProgress } from './ffe-view.js';
 import { mountBlock, viewBlockToday, viewBlockProgress } from './block-view.js';
+import { BUILD } from './build-info.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const el = (t, props = {}, kids = []) => {
@@ -1395,6 +1396,7 @@ async function viewFfePlanTab() {
   // Same place on both programs: the switch is the first thing on Plan.
   wrap.prepend(programCard());
   wrap.append(await dataCard());
+  wrap.append(versionCard());
   return wrap;
 }
 
@@ -1405,6 +1407,7 @@ async function viewBlockPlanTab() {
   if (!state.plan) state.plan = await api('/api/plan');
   const wrap = await viewPlan();
   wrap.prepend(programCard());
+  wrap.append(versionCard());
   return wrap;
 }
 
@@ -1642,6 +1645,115 @@ window.addEventListener('offline', markConnection);
 // True when the page is running inside the Android shell, which passes ?shell=android.
 const IN_SHELL = new URLSearchParams(location.search).get('shell') === 'android';
 
+// ------------------------------------------------------------------ updates
+//
+// Tony kept opening the app after a release and seeing the old one. The
+// service worker does update itself, but only when the app is opened fresh;
+// a phone that just switches back to the app never asks. So the web app now:
+//   - shows which version it is (Plan tab, bottom), on every surface;
+//   - asks the server for version.json on open and whenever it comes back to
+//     the foreground, and if the server has a different build, shows an
+//     "Update now" bar under the header;
+//   - on that tap, drops the offline copy — never the logs, which live in
+//     IndexedDB — fetches everything fresh and reloads.
+// The Android app cannot do this: it has no internet permission by design, so
+// it says how to update instead.
+
+const SURFACE = IN_SHELL ? 'Android app' : isLocal ? 'Web app' : 'PC app';
+let lastUpdateCheck = 0;
+
+async function publishedVersion() {
+  // A unique URL each time, so no cache — the browser's or an older service
+  // worker's — can answer in place of the server.
+  const res = await fetch(`version.json?t=${Date.now()}`, { cache: 'no-store' });
+  if (!res.ok) throw new Error(`the server said ${res.status}`);
+  return res.json();
+}
+
+async function checkForUpdate({ quiet = true } = {}) {
+  if (IN_SHELL || !isLocal) return { supported: false };
+  lastUpdateCheck = Date.now();
+  navigator.serviceWorker?.getRegistration?.().then((r) => r?.update()).catch(() => {});
+  try {
+    const live = await publishedVersion();
+    const newer = !!live.hash && live.hash !== BUILD.hash;
+    if (newer) showUpdateBar(live.release);
+    return { supported: true, newer, live };
+  } catch (e) {
+    if (!quiet) throw e;
+    return { supported: true, error: e.message };
+  }
+}
+
+function showUpdateBar(release) {
+  if ($('#updatebar')) return;
+  const bar = el('div', { id: 'updatebar', class: 'updatebar', role: 'status' }, [
+    el('span', { text: `New version ready${release && release !== BUILD.release ? ` — ${release}` : ''}` }),
+    el('button', {
+      class: 'btn sm primary', text: 'Update now',
+      onclick: (e) => { e.target.disabled = true; e.target.textContent = 'Updating…'; installUpdate(); },
+    }),
+  ]);
+  document.body.insertBefore(bar, $('#view'));
+}
+
+// Load the newest version: unregister the service worker and delete its
+// caches (Cache Storage only — the logs in IndexedDB are not touched), let a
+// fresh worker download everything again, then reload under it.
+async function installUpdate() {
+  try {
+    if ('serviceWorker' in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map((r) => r.unregister()));
+    }
+    if (window.caches) {
+      const keys = await caches.keys();
+      await Promise.all(keys.map((k) => caches.delete(k)));
+    }
+    if ('serviceWorker' in navigator && window.isSecureContext) {
+      const took = new Promise((r) => navigator.serviceWorker.addEventListener('controllerchange', r, { once: true }));
+      await navigator.serviceWorker.register('sw.js');
+      await Promise.race([took, new Promise((r) => setTimeout(r, 6000))]);
+    }
+  } catch { /* a plain reload still fetches from the network */ }
+  location.reload();
+}
+
+function versionCard() {
+  const kids = [
+    el('h2', { text: 'App version' }),
+    el('p', { class: 'small', style: 'font-size:15px;font-weight:600', text: `Fitness Coach ${BUILD.release} · ${SURFACE}` }),
+  ];
+  if (IN_SHELL) {
+    kids.push(el('p', { class: 'small muted', text:
+      'The Android app does not update itself. To get a new version, open the same GitHub Releases '
+      + 'page you downloaded it from, get the newest FitnessCoach.apk and tap it. It installs over this '
+      + 'one and your logs stay. Compare the number above with the newest release to know if you need to.' }));
+  } else if (isLocal) {
+    kids.push(el('p', { class: 'small muted', text:
+      'Updates itself: when a new version is published, a bar appears at the top with an Update now button.' }));
+    kids.push(el('button', {
+      class: 'btn sm', text: 'Check for updates',
+      onclick: async (ev) => {
+        const b = ev.target;
+        b.disabled = true; b.textContent = 'Checking…';
+        try {
+          const r = await checkForUpdate({ quiet: false });
+          if (r.newer) { b.textContent = 'Updating…'; installUpdate(); return; }
+          toast(`You have the latest version (${BUILD.release}).`, 'ok');
+        } catch (e) {
+          toast(navigator.onLine === false ? 'No connection — check again when you have signal.' : `Could not check: ${e.message}`, 'stop');
+        }
+        b.disabled = false; b.textContent = 'Check for updates';
+      },
+    }));
+  } else {
+    kids.push(el('p', { class: 'small muted', text: 'Runs from this PC. It shows the newest version whenever the folder is rebuilt.' }));
+  }
+  kids.push(el('p', { class: 'small muted', style: 'margin-top:6px', text: `Build ${BUILD.hash}` }));
+  return el('div', { class: 'card' }, kids);
+}
+
 async function boot() {
   markConnection();
   if (IN_SHELL) document.body.classList.add('shell');
@@ -1658,12 +1770,20 @@ async function boot() {
       // charge: the very first install has nothing stale to replace. Never
       // mid-workout, where a reload could eat a set being typed — the update
       // simply lands on the next open instead.
+      // Just opened (first 15 seconds): reload straight into it — nothing has
+      // been typed yet. Any later, a reload could eat a set being entered, so
+      // show the Update now bar and let Tony choose the moment.
       const hadController = !!navigator.serviceWorker.controller;
+      const bootAt = Date.now();
       let reloaded = false;
       navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (!hadController || reloaded || sess.session.active) return;
-        reloaded = true;
-        location.reload();
+        if (!hadController || reloaded) return;
+        if (Date.now() - bootAt < 15000 && !sess.session.active) {
+          reloaded = true;
+          location.reload();
+        } else {
+          showUpdateBar(null);
+        }
       });
       navigator.serviceWorker.register('sw.js')
         .then((reg) => reg.update())
@@ -1671,6 +1791,17 @@ async function boot() {
     }
   }
   await render();
+
+  // Look for a newer version now, and every time the app comes back to the
+  // foreground — switching back to an open app is how a phone is mostly used,
+  // and it never reloads on its own.
+  if (isLocal && !IN_SHELL) {
+    checkForUpdate();
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && Date.now() - lastUpdateCheck > 30000) checkForUpdate();
+    });
+    window.addEventListener('online', () => checkForUpdate());
+  }
 }
 
 mountFfe({ el, api, toast, render, collapsible, setTopbar });
