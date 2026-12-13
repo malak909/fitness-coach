@@ -427,3 +427,33 @@ console.log(process.exitCode ? '\nFAILURES above (block).' : 'Block layout check
   ok('Sunday is rest and Monday is Lower A again', sun.session.rest === true && mon.session.key === 'lowerA');
 }
 console.log(process.exitCode ? '\nFAILURES above (any-day).' : 'Any-workout, any-day checks passed too.');
+
+// ------------------------- the block starts itself: its starting numbers
+// There is no start form any more. Opening the 8-week program starts the
+// block that day with no starting weight or waist typed in, so they come from
+// the weigh-ins — the cut goal is scored against them.
+{
+  await api('/api/import', { doc: { block: null, sessions: [], checkins: [] } }, 'POST');
+  await api('/api/checkin', { date: '2027-04-01', bodyweight: 214, waist: 39 }, 'POST');
+  await api('/api/checkin', { date: '2027-04-03', bodyweight: 213 }, 'POST');
+  await api('/api/checkin', { date: '2027-04-09', bodyweight: 211 }, 'POST'); // after the start
+  let b = (await api('/api/block', { startDate: '2027-04-05' }, 'POST')).block;
+  ok('a block started with no numbers takes the last weigh-in before it', b.start_weight === 213, `${b.start_weight}`);
+  ok('and the last waist measured', b.start_waist === 39, `${b.start_waist}`);
+
+  await api('/api/import', { doc: { block: null, sessions: [], checkins: [] } }, 'POST');
+  b = (await api('/api/block', { startDate: '2027-05-03' }, 'POST')).block;
+  ok('with no weigh-ins at all it starts without them', b.start_weight == null && b.start_waist == null);
+  await api('/api/checkin', { date: '2027-05-01', bodyweight: 230 }, 'POST'); // before the start
+  ok('a weigh-in from before the start is not the starting weight', (await api('/api/block')).block.start_weight == null);
+  await api('/api/checkin', { date: '2027-05-04', bodyweight: 209.5 }, 'POST');
+  b = (await api('/api/block')).block;
+  ok('the first weigh-in inside the block becomes the starting weight', b.start_weight === 209.5, `${b.start_weight}`);
+  await api('/api/checkin', { date: '2027-05-06', bodyweight: 208, waist: 38 }, 'POST');
+  b = (await api('/api/block')).block;
+  ok('a later one does not move it', b.start_weight === 209.5, `${b.start_weight}`);
+  ok('but fills the waist that was still missing', b.start_waist === 38, `${b.start_waist}`);
+  b = (await api('/api/block', { startDate: '2027-06-07', startWeight: 205, startWaist: 37 }, 'POST')).block;
+  ok('numbers typed in still win', b.start_weight === 205 && b.start_waist === 37);
+}
+console.log(process.exitCode ? '\nFAILURES above (starting numbers).' : 'Starting-number checks passed too.');

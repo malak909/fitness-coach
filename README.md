@@ -159,6 +159,13 @@ Saturday mobility) have no sets and finish with the same button. Its Plan page
 has the same shape as well: one short "How it runs" card in plain lines, then
 one closed card per workout, instead of the stacked tables it used to be.
 
+There is no start form. Like Full, Fast, Extended, choosing the block opens a
+workout: the block starts itself that day, taking its starting weight and
+waist from the latest weigh-in (or the first one logged inside the block).
+Sunday is its rest day, so that page says so and puts the next workout one
+button away ("Do Lower A now"). Plan → "Your 8-week block" shows the dates and
+can start it over from a different day.
+
 Each program keeps its own logs, and neither can erase the other's: starting
 an 8-week block clears only that block's previous training log. The Full,
 Fast, Extended workouts, their next-time weights and the bodyweight history

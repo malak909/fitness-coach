@@ -7,7 +7,7 @@ import * as sess from './session.js';
 import { lineChart } from './chart.js';
 import { loadBreakdown } from './core/progression.mjs';
 import { mountFfe, viewFfeToday, viewFfePlan, viewFfeProgress } from './ffe-view.js';
-import { mountBlock, viewBlockToday, viewBlockProgress, SHORT as BLOCK_SHORT } from './block-view.js';
+import { mountBlock, viewBlockToday, viewBlockProgress, resetBlockView, SHORT as BLOCK_SHORT } from './block-view.js';
 import { BUILD } from './build-info.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -127,10 +127,25 @@ async function render(force) {
       window.scrollTo(0, y);
     } catch (e) {
       view.innerHTML = '';
-      // The block needs a start date; until it has one, Today and Progress
-      // show the start screen — which carries the switch back.
-      if (e.data?.code === 'no_block') { view.append(await viewStartBlock()); return; }
-      view.append(errCard(e));
+      // No block yet: start one, dated today, and open it. Full, Fast,
+      // Extended has no start screen, and the block's was where the 8-week
+      // program "wasn't doing it" — a form between choosing the program and
+      // seeing a workout. Starting weight and waist come from the weigh-ins;
+      // a different start date is on the Plan tab (Start over). One attempt
+      // per try, so a failure shows its reason instead of looping.
+      if (e.data?.code === 'no_block' && state.program === 'block' && !autoStartTried) {
+        autoStartTried = true;
+        let failed = null;
+        try {
+          await api('/api/block', { startDate: todayISO() });
+          toast('Your 8-week block starts today — week 1 of 8.', 'ok');
+        } catch (e2) { failed = e2; }
+        if (failed) { view.append(startFailedCard(failed)); return; }
+        await render(true);
+        autoStartTried = false; // armed again for next time (say, after erasing the data)
+        return;
+      }
+      view.append(e.data?.code === 'no_block' ? startFailedCard(e) : errCard(e));
     }
     return;
   }
@@ -183,6 +198,25 @@ function errCard(e) {
     el('p', { class: 'small muted', text: e.message || String(e) }),
     el('button', { class: 'btn', onclick: () => render(true), text: 'Try again' }),
   ]);
+}
+
+// The block starts itself the first time it is opened (see render()).
+let autoStartTried = false;
+
+// If that ever fails, say so in words a screenshot can carry back, and keep
+// the way out to the other program right there.
+function startFailedCard(e) {
+  const wrap = el('div');
+  wrap.append(el('div', { class: 'card' }, [
+    el('h2', { text: 'The 8-week block did not start' }),
+    el('p', { class: 'small muted', text: `Reason: ${e.message || String(e)}` }),
+    el('button', {
+      class: 'btn primary wide', text: 'Try again',
+      onclick: () => { autoStartTried = false; render(true); },
+    }),
+  ]));
+  wrap.append(programCard());
+  return wrap;
 }
 
 function setTopbar(title, sub) {
@@ -1406,9 +1440,66 @@ async function viewFfePlanTab() {
 async function viewBlockPlanTab() {
   if (!state.plan) state.plan = await api('/api/plan');
   const wrap = await viewPlan();
+  const dates = await blockDatesCard();
+  if (dates) wrap.prepend(dates);
   wrap.prepend(programCard());
   wrap.append(versionCard());
   return wrap;
+}
+
+// When this block runs. It starts itself the day the program is first opened
+// (there is no start form any more), so this is where a different start date
+// goes: "Start over", which takes two taps because it clears the block's log.
+async function blockDatesCard() {
+  let b = null;
+  try { b = (await api('/api/block')).block; } catch { return null; }
+  if (!b) return null;
+  const long = (iso) => new Date(iso + 'T12:00:00')
+    .toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+  const plus = (iso, n) => { const t = new Date(iso + 'T12:00:00'); t.setDate(t.getDate() + n); return t.toLocaleDateString('en-CA'); };
+  const end = plus(b.start_date, b.weeks * 7 - 1);
+  const today = todayISO();
+  const days = Math.round((new Date(today + 'T12:00:00') - new Date(b.start_date + 'T12:00:00')) / 86400000);
+  const where = days < 0 ? `It starts ${long(b.start_date)} and ends ${long(end)}.`
+    : today > end ? `It started ${long(b.start_date)} and ended ${long(end)}. Start over to run it again.`
+    : `It started ${long(b.start_date)} — this is week ${Math.floor(days / 7) + 1} of ${b.weeks}. It ends ${long(end)}.`;
+
+  const input = el('input', { type: 'date', value: today });
+  let armed = false;
+  const btn = el('button', {
+    class: 'btn wide', text: 'Start over from this date',
+    onclick: async () => {
+      if (!input.value) { toast('Pick a start date first.', 'warn'); return; }
+      if (!armed) {
+        armed = true;
+        btn.textContent = 'Tap again to start over';
+        btn.style.cssText = 'border-color:var(--stop);color:var(--stop)';
+        return;
+      }
+      btn.disabled = true;
+      try {
+        await api('/api/block', { startDate: input.value });
+        resetBlockView();
+        toast(`8-week block restarted from ${long(input.value)}.`, 'ok');
+        state.tab = 'today';
+        for (const x of $('#tabs').children) x.classList.toggle('active', x.dataset.tab === 'today');
+        render(true);
+      } catch (e) { toast(e.message, 'stop'); btn.disabled = false; }
+    },
+  });
+  return el('div', {}, [
+    el('div', { class: 'card' }, [
+      el('h2', { text: 'Your 8-week block' }),
+      el('p', { class: 'small', style: 'margin:4px 0 0', text: where }),
+    ]),
+    collapsible('Start over from a different date', el('div', {}, [
+      el('p', { class: 'small muted', style: 'margin:6px 0', text:
+        'Runs the 8 weeks again from the date you pick — a Monday works best. Workouts logged in the 8-week block '
+        + 'are cleared. Full, Fast, Extended and your weigh-ins stay.' }),
+      field('Start date', input),
+      btn,
+    ])),
+  ]);
 }
 
 async function viewPlan() {

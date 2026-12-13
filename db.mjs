@@ -175,6 +175,11 @@ export const q = {
   insertBlock: db.prepare(
     `INSERT INTO block (label, start_date, weeks, start_weight, start_waist) VALUES (?, ?, ?, ?, ?)`,
   ),
+  // A block that started itself has no starting numbers; the first weigh-in
+  // inside it supplies them. COALESCE keeps any that were already set.
+  fillStartNumbers: db.prepare(
+    `UPDATE block SET start_weight = COALESCE(start_weight, ?), start_waist = COALESCE(start_waist, ?) WHERE id = ?`,
+  ),
 
   sessionOn: db.prepare(
     `SELECT * FROM session_log WHERE block_id = ? AND date = ? AND session_key = ?`,

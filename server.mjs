@@ -131,10 +131,16 @@ const routes = {
 
   'POST /api/block': (body) => {
     const old = q.activeBlock.get();
+    // The block starts itself now (no form), so starting weight and waist
+    // default to the latest weigh-in on or before the start date. The cut
+    // goal is scored against them.
+    const prior = old ? q.checkinsInBlock.all(old.id).filter((c) => c.date <= body.startDate) : [];
+    const latest = (f) => [...prior].reverse().find((c) => c[f] != null)?.[f] ?? null;
     q.deactivateBlocks.run();
     q.insertBlock.run(
       body.label || `8-week block from ${body.startDate}`,
-      body.startDate, BLOCK_WEEKS, num(body.startWeight), num(body.startWaist),
+      body.startDate, BLOCK_WEEKS,
+      num(body.startWeight) ?? latest('bodyweight'), num(body.startWaist) ?? latest('waist'),
     );
     const b = q.activeBlock.get();
     q.upsertRunState.run(b.id, 1, 0);
@@ -293,6 +299,8 @@ const routes = {
       body.mobilityDone ? 1 : 0,
       int(body.painBack), int(body.painHip), int(body.painShoulder), body.notes || null,
     );
+    // No starting numbers yet: the first weigh-in inside the block is them.
+    if (date >= block.start_date) q.fillStartNumbers.run(num(body.bodyweight), num(body.waist), block.id);
     return { ok: true, checkin: q.checkinOn.get(block.id, date) };
   },
 

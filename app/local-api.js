@@ -115,13 +115,18 @@ const routes = {
 
   'POST /api/block': async (body) =>
     store.update((d) => {
+      // The block starts itself now (no form), so starting weight and waist
+      // default to the latest weigh-in on or before the start date. The cut
+      // goal is scored against them.
+      const prior = d.checkins.filter((c) => c.date <= body.startDate);
+      const latest = (f) => [...prior].reverse().find((c) => c[f] != null)?.[f] ?? null;
       d.block = {
         id: 1,
         label: body.label || `8-week block from ${body.startDate}`,
         start_date: body.startDate,
         weeks: BLOCK_WEEKS,
-        start_weight: num(body.startWeight),
-        start_waist: num(body.startWaist),
+        start_weight: num(body.startWeight) ?? latest('bodyweight'),
+        start_waist: num(body.startWaist) ?? latest('waist'),
         active: 1,
         created_at: new Date().toISOString(),
       };
@@ -352,6 +357,11 @@ const routes = {
     else {
       d.checkins.push({ id: d.seq++, ...row, created_at: new Date().toISOString() });
       d.checkins.sort((a, b) => (a.date < b.date ? -1 : 1));
+    }
+    // No starting numbers yet: the first weigh-in inside the block is them.
+    if (d.block && date >= d.block.start_date) {
+      if (d.block.start_weight == null && row.bodyweight != null) d.block.start_weight = row.bodyweight;
+      if (d.block.start_waist == null && row.waist != null) d.block.start_waist = row.waist;
     }
     await store.save();
     return { ok: true, checkin: d.checkins.find((c) => c.date === date) };

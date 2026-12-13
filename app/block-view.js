@@ -35,6 +35,10 @@ export const SHORT = {
   lowerA: 'Lower A', upperA: 'Upper A', recovery: 'Recovery',
   lowerB: 'Lower B', upperB: 'Upper B', mobility: 'Mobility', off: 'Rest',
 };
+const FULL_DAY = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday' };
+
+/** Forget the screen's own state — after the block is started over. */
+export function resetBlockView() { draft.clear(); picked = null; lastSummary = null; }
 
 // What the reps field means for this exercise.
 const unitWord = (ex) => (ex.unit === 's' ? 'Seconds' : ex.unit === 'm' ? 'Meters' : 'Reps');
@@ -120,11 +124,28 @@ export async function viewBlockToday() {
   }
 
   if (day.session.rest) {
-    wrap.append(el('div', { class: 'card' }, [
+    // Full, Fast, Extended has no rest day: its Today is always a workout. The
+    // block's Sunday is off (church), and a page with no workout on it is what
+    // "it's not doing it" looked like on the phone. So the rest day says so,
+    // and the next workout is one big button away for anyone training anyway.
+    const next = await nextTrainingDay(day);
+    const kids = [
       el('h2', { text: day.session.name }),
-      el('p', { class: 'small muted', text: 'Rest day. Recovery is part of the program.' }),
-    ]));
+      el('p', { class: 'small muted', text: 'Rest day — nothing to lift today. Recovery is part of the program.' }),
+    ];
+    if (next) {
+      const nextName = SHORT[next.session.key] ?? next.session.name;
+      kids.push(el('p', { class: 'small', style: 'margin:12px 0 8px', text:
+        `Want to train anyway? Next up is ${nextName}, ${FULL_DAY[next.session.day] ?? next.session.day}'s workout. `
+        + 'Do it now and it counts as today\'s.' }));
+      kids.push(el('button', {
+        class: 'btn primary wide', text: `Do ${nextName} now`,
+        onclick: () => { picked = next.session.key; lastSummary = null; draft.clear(); render(); },
+      }));
+    }
+    wrap.append(el('div', { class: 'card' }, kids));
     if (day.cardio) wrap.append(cardioCard(day));
+    if (next) wrap.append(upNextPreview(next));
     return wrap;
   }
 
@@ -233,28 +254,37 @@ function workoutSwitcher(day) {
 
 // The next training day on the calendar, skipping rest days — the block's
 // answer to FFE's "Up next: workout N".
-async function upNextCard(day) {
-  const { el, api, collapsible } = C;
+async function nextTrainingDay(day) {
+  const { api } = C;
   for (let i = 1; i <= 3; i++) {
     let next;
     try { next = await api(`/api/day?date=${addDays(day.date, i)}`); } catch { return null; }
-    if (next.session.rest) continue;
-    const body = el('div');
-    for (const item of next.session.checklist ?? []) {
-      body.append(el('div', { class: 'small muted', style: 'padding:3px 0', text: '· ' + item }));
-    }
-    next.exercises.forEach((ex, n) => {
-      body.append(el('div', { class: 'spread', style: 'padding:6px 0;border-bottom:1px solid var(--line)' }, [
-        el('span', { class: 'small', style: 'flex:1', text: `${n + 1} · ${ex.name}` }),
-        el('span', { class: 'small muted', text: ex.weight != null ? `${fmt(ex.weight)} lb` : '' }),
-      ]));
-    });
-    if (next.cardio) {
-      body.append(el('div', { class: 'small muted', style: 'padding-top:6px', text: `Cardio: ${next.cardio.prescription ?? next.cardio.label}` }));
-    }
-    return collapsible(`Up next: ${next.session.day} — ${next.session.name}`, body);
+    if (!next.session.rest) return next;
   }
   return null;
+}
+
+async function upNextCard(day) {
+  const next = await nextTrainingDay(day);
+  return next ? upNextPreview(next) : null;
+}
+
+function upNextPreview(next) {
+  const { el, collapsible } = C;
+  const body = el('div');
+  for (const item of next.session.checklist ?? []) {
+    body.append(el('div', { class: 'small muted', style: 'padding:3px 0', text: '· ' + item }));
+  }
+  next.exercises.forEach((ex, n) => {
+    body.append(el('div', { class: 'spread', style: 'padding:6px 0;border-bottom:1px solid var(--line)' }, [
+      el('span', { class: 'small', style: 'flex:1', text: `${n + 1} · ${ex.name}` }),
+      el('span', { class: 'small muted', text: ex.weight != null ? `${fmt(ex.weight)} lb` : '' }),
+    ]));
+  });
+  if (next.cardio) {
+    body.append(el('div', { class: 'small muted', style: 'padding-top:6px', text: `Cardio: ${next.cardio.prescription ?? next.cardio.label}` }));
+  }
+  return collapsible(`Up next: ${next.session.day} — ${next.session.name}`, body);
 }
 
 function exerciseCard(day, ex, i) {
