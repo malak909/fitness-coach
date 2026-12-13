@@ -133,12 +133,17 @@ async function render(force) {
       // seeing a workout. Starting weight and waist come from the weigh-ins;
       // a different start date is on the Plan tab (Start over). One attempt
       // per try, so a failure shows its reason instead of looping.
-      if (e.data?.code === 'no_block' && state.program === 'block' && !autoStartTried) {
+      //
+      // On the PC, Full, Fast, Extended can hit this too: SQLite scopes every
+      // row to a block, so a brand-new database has nowhere to put a workout.
+      // It gets the same row, without the announcement — that program has no
+      // "start" of its own, and the 8-week block is not what was opened.
+      if (e.data?.code === 'no_block' && !autoStartTried) {
         autoStartTried = true;
         let failed = null;
         try {
           await api('/api/block', { startDate: todayISO() });
-          toast('Your 8-week block starts today — week 1 of 8.', 'ok');
+          if (state.program === 'block') toast('Your 8-week block starts today — week 1 of 8.', 'ok');
         } catch (e2) { failed = e2; }
         if (failed) { view.append(startFailedCard(failed)); return; }
         await render(true);

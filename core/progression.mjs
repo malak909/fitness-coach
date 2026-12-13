@@ -218,6 +218,14 @@ function avg(xs) {
 export function loadBreakdown(exercise, weight, opts = {}) {
   const none = { bar: null, perSide: [], exact: true };
   if (weight == null) {
+    // A band has no number to wait for; asking for "RPE 7" of one is noise.
+    if (exercise.load === 'band') {
+      return {
+        kind: 'band', weight: null, total: null, ...none,
+        plain: 'Band — pick the tension that makes the last rep hard',
+        text: 'band — pick the tension that makes the last rep hard',
+      };
+    }
     return exercise.load === 'bw'
       ? { kind: 'unset', weight: null, total: null, ...none, plain: 'Bodyweight', text: 'bodyweight' }
       : {
@@ -404,6 +412,7 @@ export function prescribe(exercise, state, week, { bodyweight, equipment } = {})
     // when the weight is changed on the stepper (same function, same answer).
     barWeight: exercise.barWeight ?? null,
     sides: exercise.sides ?? null,
+    bar: exercise.bar ?? null,
     // JSON-serializable, so the PC app gets the same drawable breakdown over HTTP
     // as the phone app gets in-process. The UI never recomputes plate math.
     breakdown: loadBreakdown(exercise, weight, { equipment }),

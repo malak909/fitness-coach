@@ -131,3 +131,31 @@ export function shownWeight(entry, { implement = 'barbell', unit = 'lb', bar = n
     ? entry.v
     : convertWeight({ implement, weight: entry.v, from: entry.u === 'kg' ? 'kg' : 'lb', to: unit, bar, plates });
 }
+
+/** The cuts offered for a burnout set, in percent. */
+export const DROP_CUTS = [20, 25, 30];
+
+/**
+ * "Drop the weight 20-30%": what to strip the bar down to for a burnout set.
+ *
+ * Each cut comes off what is actually loaded (the closest the plates make to
+ * the weight asked for) and is then snapped to something loadable the same
+ * way the calculator snaps anything: nearest, a tie going down. A cut that
+ * lands on the empty bar, or on the same load as a smaller cut, is left out —
+ * a button that changes nothing is not a choice.
+ *
+ * Returns [{ pct, weight }]: the total to load (plates only on a leg press).
+ */
+export function dropWeights({ implement = 'barbell', unit = 'lb', weight = 0, bar = null, plates = null, cuts = DROP_CUTS } = {}) {
+  const from = plateCalc({ implement, unit, weight, bar, plates });
+  const floor = implement === 'legpress' ? 0 : from.bar;
+  if (!(from.total > floor)) return [];
+  const out = [];
+  for (const pct of cuts) {
+    const r = plateCalc({ implement, unit, weight: from.total * (1 - pct / 100), bar, plates });
+    if (r.total <= floor + 0.001 || r.total >= from.total - 0.001) continue;
+    if (out.some((o) => Math.abs(o.weight - r.total) < 0.001)) continue;
+    out.push({ pct, weight: r.total });
+  }
+  return out;
+}

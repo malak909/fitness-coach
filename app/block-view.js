@@ -21,6 +21,7 @@
 
 import { stepperRow, feltPanel, warmupCard, weighInCard } from './ffe-view.js';
 import { liveBreakdown } from './load-line.js';
+import { swapPanel, swapLines } from './swap-picker.js';
 
 let C = null; // { el, api, toast, render, collapsible, setTopbar, dayQuery, equipment }
 export function mountBlock(ctx) { C = ctx; }
@@ -62,6 +63,7 @@ function d4(ex) {
       busy: false,
       editing: null,
       more: false,
+      picking: false, // the "can't do this" list is open
     });
   }
   return draft.get(ex.key);
@@ -307,8 +309,44 @@ function exerciseCard(day, ex, i) {
   const tags = [];
   if (ex.main) tags.push(el('span', { class: 'pill accent', text: 'main lift' }));
   if (ex.deloaded) tags.push(el('span', { class: 'pill', text: 'deload' }));
-  if (ex.replacedName) tags.push(el('span', { class: 'pill warn', text: `swapped for ${ex.replacedName}` }));
+  // A swap made from the "can't do this" list says so on its own line below;
+  // this pill is for one made any other way.
+  if (ex.replacedName && !ex.swap) tags.push(el('span', { class: 'pill warn', text: `swapped for ${ex.replacedName}` }));
   if (tags.length) card.append(el('div', { class: 'row', style: 'gap:6px;margin-top:4px' }, tags));
+
+  // "Can't do this": change the card for today, or change it back.
+  const change = async (body, msg) => {
+    try {
+      await api('/api/session/exercise', { date: day.date, sessionKey: day.session.key, ...body }, 'POST');
+      draft.delete(ex.key);
+      lastSummary = null;
+      toast(msg, 'ok');
+      render();
+    } catch (e) {
+      // Thrown on, so the list can let go of its "busy" and take another tap.
+      if (d.picking) throw e;
+      toast(e.message, 'stop');
+    }
+  };
+  for (const line of swapLines(C, {
+    swap: ex.swap,
+    later: ex.later,
+    onBack: ex.swap && ex.canSwap ? () => change({ action: 'undo', exerciseKey: ex.key }, 'The planned lift is back.') : null,
+    onOrder: ex.later ? () => change({ action: 'undo_later', exerciseKey: ex.slotKey }, 'Back in order.') : null,
+  })) card.append(line);
+
+  if (d.picking) {
+    card.append(swapPanel(C, {
+      load: () => api(`/api/session/swaps?date=${day.date}&session=${day.session.key}&for=${ex.key}`),
+      onPick: (key) => change({ action: 'swap', exerciseKey: key, replaces: ex.key }, 'Swapped for today.'),
+      onLater: ex.later || i === day.exercises.length - 1
+        ? null
+        : () => change({ action: 'later', exerciseKey: ex.slotKey }, 'Moved to the end of today.'),
+      onOther: (name) => change({ action: 'other', replaces: ex.key, name }, 'Logged as something else for today.'),
+      onClose: () => { d.picking = false; redraw(); },
+    }));
+    return card;
+  }
 
   card.append(el('div', { class: 'small', style: 'margin-top:4px', text:
     `${ex.sets} sets × ${ex.repTarget}${unitSuffix(ex)}${ex.perSide ? ' per side' : ''} · rest ${ex.rest}` }));
@@ -324,6 +362,8 @@ function exerciseCard(day, ex, i) {
   if (ex.suggested) {
     card.append(el('div', { class: 'small muted', text: 'Suggested start — adjust it until it feels like RPE 7.' }));
   }
+  // A replacement says where its weight came from.
+  if (ex.swap?.note) card.append(el('div', { class: 'small muted', text: ex.swap.note }));
   if (ex.standsIn?.theirCall) {
     card.append(el('div', { class: 'small muted', text: `Standing in for ${ex.standsIn.name} (${ex.standsIn.theirCall}).` }));
   }
@@ -407,6 +447,13 @@ function exerciseCard(day, ex, i) {
       text: d.felt ? 'never mind' : 'felt off',
       onclick: () => { d.felt = d.felt ? null : { areas: new Set(), level: null }; redraw(); },
     }),
+    // The equipment is taken: open the list of what to do instead. Only
+    // before a set is logged, and not on a card that is already a swap (that
+    // one says "put it back" at the top).
+    ex.canSwap && !ex.swap ? el('button', {
+      class: 'btn sm', text: 'can\'t do this',
+      onclick: () => { d.picking = true; d.felt = null; redraw(); },
+    }) : null,
   ]));
   return card;
 }

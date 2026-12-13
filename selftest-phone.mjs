@@ -490,3 +490,76 @@ console.log(process.exitCode ? '\nFAILURES above (starting numbers).' : 'Startin
   ok('and steps a plate on both sides', calves.step === 5, String(calves.step));
 }
 console.log(process.exitCode ? '\nFAILURES above (leg press).' : 'Leg press checks passed too.');
+
+// ------------------------------------------------ can't do this, on the phone
+// The swap through the app's own API, the way the cards call it: the list, the
+// change for today, the sets under the replacement, the way back.
+{
+  await api('/api/import', { doc: { block: null, sessions: [], checkins: [] } }, 'POST');
+  const rejects = async (fn) => { try { await fn(); return null; } catch (e) { return e; } };
+  const D = '2027-08-02';
+  const bench = 'ffe_w5_chest';
+
+  // A bench weight to carry across.
+  await api('/api/ffe/set', { date: '2027-07-28', workout: 5, pairKey: bench, weight: 225, aReps: 13, bReps: 6 }, 'POST');
+  await api('/api/ffe/end', { date: '2027-07-28', workout: 5 }, 'POST');
+
+  const list = await api(`/api/ffe/swaps?date=${D}&workout=5&pair=${bench}`);
+  ok('the bench card lists what to do instead', list.options.length === 7 && list.muscle === 'Chest', `${list.options.length} options`);
+  ok('dumbbells first, at the 90s for a 225 bench', /90 lb dumbbell in each hand/.test(list.options[0].short), list.options[0].short);
+
+  await api('/api/ffe/swap', { date: D, workout: 5, pairKey: bench, action: 'swap', optionKey: list.options[0].key }, 'POST');
+  let card = (await api(`/api/ffe/day?date=${D}&workout=5`)).pairs[0];
+  ok('the card changes for today', card.key === 'ffe_w1_chest' && card.plannedKey === bench && card.weight === 90, `${card.key} ${card.weight}`);
+  ok('and says why that weight', /93 lb in each hand/.test(card.swap?.note ?? ''), card.swap?.note);
+
+  await api('/api/ffe/swap', { date: D, workout: 5, pairKey: bench, action: 'undo' }, 'POST');
+  card = (await api(`/api/ffe/day?date=${D}&workout=5`)).pairs[0];
+  ok('put it back restores the bench', card.key === bench && card.swap == null && card.weight === 225);
+
+  await api('/api/ffe/swap', { date: D, workout: 5, pairKey: bench, action: 'later' }, 'POST');
+  let day = await api(`/api/ffe/day?date=${D}&workout=5`);
+  ok('do it later moves it to the end', day.pairs[9].plannedKey === bench && day.pairs[9].later === true && day.pairs[0].muscle === 'Back');
+  await api('/api/ffe/swap', { date: D, workout: 5, pairKey: bench, action: 'undo_later' }, 'POST');
+
+  await api('/api/ffe/swap', { date: D, workout: 5, pairKey: bench, action: 'other', name: 'Pec deck' }, 'POST');
+  card = (await api(`/api/ffe/day?date=${D}&workout=5`)).pairs[0];
+  ok('something else carries the typed name', card.aName === 'Pec deck' && card.bName == null && card.swap.other === true);
+  await api('/api/ffe/set', { date: D, workout: 5, pairKey: card.key, weight: 100, aReps: 12, bReps: null }, 'POST');
+  const e1 = await rejects(() => api('/api/ffe/swap', { date: D, workout: 5, pairKey: bench, action: 'undo' }, 'POST'));
+  ok('a card with a set on it cannot be changed back', e1?.status === 409, e1?.message);
+  await api('/api/ffe/end', { date: D, workout: 5 }, 'POST');
+  const dump = await api('/api/export');
+  const benchState = dump.states.find((s) => s.exercise_key === bench);
+  ok('the bench keeps its own number through all of it', benchState.working_weight === 225, String(benchState.working_weight));
+  ok('nothing is remembered for something else', !dump.states.some((s) => s.exercise_key === 'ffe_wo_chest'));
+  ok('the change is stored against its day', dump.custom.some((c) => c.kind === 'other' && c.date === D && c.name === 'Pec deck'));
+
+  // The 8-week block, same idea, single lifts. Starting it must not clear
+  // the other program's change for today.
+  await api('/api/block', { startDate: '2027-08-02' }, 'POST');          // a Monday
+  ok('starting a block leaves the other program\'s swaps alone',
+    (await api('/api/export')).custom.some((c) => c.session_key === 'ffe_w5' && c.kind === 'other'));
+  const fri = '2027-08-06';
+  const opts = await api(`/api/session/swaps?date=${fri}&session=upperB&for=db_bench`);
+  ok('the block card lists its replacements', opts.options.map((o) => o.key).join() === 'db_incline_press,machine_chest_press,pushup,bb_bench', opts.options.map((o) => o.key).join());
+  await api('/api/session/exercise', { date: fri, sessionKey: 'upperB', action: 'swap', exerciseKey: 'machine_chest_press', replaces: 'db_bench' }, 'POST');
+  let b = (await api(`/api/day?date=${fri}&session=upperB`)).exercises[1];
+  ok('a machine swaps in with no number', b.key === 'machine_chest_press' && b.weight === null && b.swap?.basis === 'test' && b.breakdown.plain === 'Start light and find it', `${b.key} ${b.weight}`);
+  ok('and can be put back', b.canSwap === true && b.slotKey === 'db_bench');
+  await api('/api/session/exercise', { date: fri, sessionKey: 'upperB', action: 'undo', exerciseKey: 'machine_chest_press' }, 'POST');
+  await api('/api/session/exercise', { date: fri, sessionKey: 'upperB', action: 'later', exerciseKey: 'db_bench' }, 'POST');
+  let dayB = await api(`/api/day?date=${fri}&session=upperB`);
+  ok('do it later works on the block too', dayB.exercises.at(-1).key === 'db_bench' && dayB.exercises.at(-1).later === true);
+  await api('/api/session/exercise', { date: fri, sessionKey: 'upperB', action: 'undo_later', exerciseKey: 'db_bench' }, 'POST');
+  await api('/api/session/exercise', { date: fri, sessionKey: 'upperB', action: 'other', replaces: 'db_bench', name: 'Floor press' }, 'POST');
+  b = (await api(`/api/day?date=${fri}&session=upperB`)).exercises[1];
+  ok('something else takes the slot on the block', b.name === 'Floor press' && b.swap.other === true && b.sets === 4);
+  const set = await api('/api/set', { date: fri, sessionKey: 'upperB', exerciseKey: b.key, weight: 50, reps: 10 }, 'POST');
+  ok('and logs like any other card', set.sessionLogId != null);
+  const e2 = await rejects(() => api('/api/session/exercise', { date: fri, sessionKey: 'upperB', action: 'undo', exerciseKey: b.key }, 'POST'));
+  ok('with a set on it, it stays', e2?.status === 409, e2?.message);
+  const e3 = await rejects(() => api('/api/session/exercise', { date: fri, sessionKey: 'upperB', action: 'other', replaces: 'pullup', name: ' ' }, 'POST'));
+  ok('a blank name is refused', e3?.status === 400, e3?.message);
+}
+console.log(process.exitCode ? '\nFAILURES above (can\'t do this).' : 'Swap checks passed too.');

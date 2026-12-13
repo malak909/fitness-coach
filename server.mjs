@@ -17,12 +17,13 @@ import { restFor } from './core/progression.mjs';
 import { libraryFor } from './core/library.mjs';
 import { DEFAULT_EQUIPMENT, normalizeEquipment } from './core/equipment.mjs';
 import { FFE_WORKOUTS, FFE_RULES } from './core/ffe.mjs';
-import { ffeDay, ffeLogSet, ffeEndWorkout } from './core/ffe-engine.mjs';
+import { ffeDay, ffeLogSet, ffeEndWorkout, ffeSwapList, ffeSwapAction } from './core/ffe-engine.mjs';
 import {
   weeklyReview, scoreGoals, runGate, blockReview, attendance, liftsForWeek, exerciseProgress,
 } from './core/analysis.mjs';
 import {
   dayPlan, logSet, endSession, fromShorthand, todayISO, sessionKeyForDate, lookupExercise, rederiveState,
+  blockSwapList, assertNoSetsToday,
 } from './core/engine.mjs';
 import { q, openSession, setting, putSetting } from './db.mjs';
 
@@ -228,8 +229,27 @@ const routes = {
     const { action, exerciseKey, replaces } = body;
 
     if (action === 'undo') {
+      // Sets stay with the lift they were done on: put it back only while
+      // nothing is logged on the replacement.
+      assertNoSetsToday(snapshot(), { date, sessionKey, exerciseKey });
       q.dropCustomFor.run(block.id, date, exerciseKey);
       return { ok: true, undone: exerciseKey };
+    }
+    // "Do it later": the card moves to the end of today's list. `exerciseKey`
+    // is the plan lift the card started as.
+    if (action === 'later' || action === 'undo_later') {
+      q.dropCustomKind.run(block.id, date, sessionKey, 'later', exerciseKey);
+      if (action === 'later') q.addCustom.run(block.id, sessionKey, date, 'later', exerciseKey, null);
+      return { ok: true, action, exerciseKey };
+    }
+    // "Something else": a name typed in, logged in the planned lift's slot.
+    if (action === 'other') {
+      const name = String(body.name ?? '').trim().slice(0, 80);
+      if (!name) throw Object.assign(new Error('Type what you are doing instead first.'), { status: 400 });
+      if (!replaces) throw Object.assign(new Error('Which lift is this instead of?'), { status: 400 });
+      assertNoSetsToday(snapshot(), { date, sessionKey, exerciseKey: replaces });
+      q.addCustomNamed.run(block.id, sessionKey, date, 'other', `other_${replaces}`, replaces, name);
+      return { ok: true, action, exerciseKey: `other_${replaces}`, replaces, name };
     }
     if (!['add', 'swap', 'remove'].includes(action)) {
       throw Object.assign(new Error(`unknown action "${action}"`), { status: 400 });
@@ -237,9 +257,17 @@ const routes = {
     if (action !== 'remove' && !lookupExercise(exerciseKey)) {
       throw Object.assign(new Error(`no exercise called "${exerciseKey}"`), { status: 400 });
     }
+    if (action === 'swap' && replaces) assertNoSetsToday(snapshot(), { date, sessionKey, exerciseKey: replaces });
     q.addCustom.run(block.id, sessionKey, date, action, exerciseKey, replaces ?? null);
     return { ok: true, action, exerciseKey, replaces: replaces ?? null };
   },
+
+  // The list behind "can't do this" on one card.
+  'GET /api/session/swaps': (_b, url) => blockSwapList(snapshot(), {
+    date: url.searchParams.get('date') || todayISO(),
+    sessionKey: url.searchParams.get('session') || null,
+    exerciseKey: url.searchParams.get('for'),
+  }),
 
   'POST /api/session/end': (body) => {
     const snap = snapshot();
@@ -397,6 +425,25 @@ const routes = {
       reply.redecided = true;
     }
     reply.sessionLogId = log.id;
+    return reply;
+  },
+
+  // "Can't do this": the other pairs for that body part, each with the weight
+  // it would start at.
+  'GET /api/ffe/swaps': (_b, url) => ffeSwapList(fullSnapshot(), {
+    date: url.searchParams.get('date') || todayISO(),
+    workout: url.searchParams.get('workout'),
+    pairKey: url.searchParams.get('pair'),
+  }),
+
+  // Change one card for today (swap, something else, do it later) or change
+  // it back: rows in session_custom against today's date.
+  'POST /api/ffe/swap': (body) => {
+    const block = requireBlock();
+    const { reply, writes } = ffeSwapAction(fullSnapshot(), body);
+    for (const id of writes.remove) q.dropCustom.run(block.id, id);
+    const a = writes.add;
+    if (a) q.addCustomNamed.run(block.id, a.session_key, a.date, a.kind, a.exercise_key, a.replaces, a.name);
     return reply;
   },
 

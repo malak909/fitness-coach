@@ -164,8 +164,12 @@ export function barWeightFor(exercise, equip) {
   return exercise?.barWeight ?? bars.straight ?? DEFAULT_EQUIPMENT.bars.straight;
 }
 
-/** Which named bar an exercise uses, inferred from its key. */
+/**
+ * Which named bar an exercise uses: said outright (`bar: 'trap'`, for lifts
+ * whose key does not spell it out), otherwise inferred from the key.
+ */
 export function barKindOf(exercise) {
+  if (exercise?.bar && BAR_KINDS.has(exercise.bar)) return exercise.bar;
   const key = exercise?.key ?? '';
   if (/trap_bar/.test(key)) return 'trap';
   if (/^ez_|_ez_|ez_curl/.test(key)) return 'ez';

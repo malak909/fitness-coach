@@ -13,12 +13,13 @@ import { restFor } from './core/progression.mjs';
 import { libraryFor } from './core/library.mjs';
 import { DEFAULT_EQUIPMENT, normalizeEquipment } from './core/equipment.mjs';
 import { FFE_WORKOUTS, FFE_RULES } from './core/ffe.mjs';
-import { ffeDay, ffeLogSet, ffeEndWorkout } from './core/ffe-engine.mjs';
+import { ffeDay, ffeLogSet, ffeEndWorkout, ffeSwapList, ffeSwapAction } from './core/ffe-engine.mjs';
 import {
   weeklyReview, scoreGoals, runGate, blockReview, attendance, liftsForWeek, exerciseProgress,
 } from './core/analysis.mjs';
 import {
   dayPlan, logSet, endSession, fromShorthand, todayISO, sessionKeyForDate, lookupExercise, rederiveState,
+  blockSwapList, assertNoSetsToday,
 } from './core/engine.mjs';
 import * as store from './store.js';
 
@@ -137,7 +138,10 @@ const routes = {
       // tapped (or the first bodyweight was logged with no block yet).
       d.sessions = d.sessions.filter((s) => isFfeKey(s.session_key));
       d.states = d.states.filter((s) => isFfeKey(s.exercise_key));
-      d.cardio = []; d.tests = []; d.custom = [];
+      d.cardio = []; d.tests = [];
+      // Today's "can't do this" changes in the other program are not the
+      // block's to clear either.
+      d.custom = (d.custom ?? []).filter((c) => isFfeKey(c.session_key));
       // Check-ins stay: bodyweight is one history across both programs. They
       // are re-stamped against the new start date, so anything from before
       // this block is week 0, which the block's weekly maths ignores.
@@ -262,13 +266,46 @@ const routes = {
     const { action, exerciseKey, replaces } = body;
     d.custom ||= [];
 
+    const stamp = () => new Date().toISOString();
+    const sameDay = (c) => c.date === date && c.session_key === sessionKey;
+
     if (action === 'undo') {
-      d.custom = d.custom.filter((c) => !(c.date === date && c.exercise_key === exerciseKey));
+      // Sets stay with the lift they were done on: put it back only while
+      // nothing is logged on the replacement.
+      assertNoSetsToday(snapOf(d), { date, sessionKey, exerciseKey });
+      d.custom = d.custom.filter((c) => !(c.date === date && c.exercise_key === exerciseKey && c.kind !== 'later'));
       await store.save();
       return { ok: true, undone: exerciseKey };
     }
+    // "Do it later": the card moves to the end of today's list. `exerciseKey`
+    // is the plan lift the card started as.
+    if (action === 'later' || action === 'undo_later') {
+      d.custom = d.custom.filter((c) => !(sameDay(c) && c.kind === 'later' && c.exercise_key === exerciseKey));
+      if (action === 'later') {
+        d.custom.push({
+          id: d.seq++, session_key: sessionKey, date, kind: 'later',
+          exercise_key: exerciseKey, replaces: null, created_at: stamp(),
+        });
+      }
+      await store.save();
+      return { ok: true, action, exerciseKey };
+    }
+    // "Something else": a name typed in, logged in the planned lift's slot.
+    if (action === 'other') {
+      const name = String(body.name ?? '').trim().slice(0, 80);
+      if (!name) fail('Type what you are doing instead first.', 400);
+      if (!replaces) fail('Which lift is this instead of?', 400);
+      assertNoSetsToday(snapOf(d), { date, sessionKey, exerciseKey: replaces });
+      d.custom.push({
+        id: d.seq++, session_key: sessionKey, date, kind: 'other',
+        exercise_key: `other_${replaces}`, replaces, name, created_at: stamp(),
+      });
+      await store.save();
+      return { ok: true, action, exerciseKey: `other_${replaces}`, replaces, name };
+    }
     if (!['add', 'swap', 'remove'].includes(action)) fail(`unknown action "${action}"`, 400);
     if (action !== 'remove' && !lookupExercise(exerciseKey)) fail(`no exercise called "${exerciseKey}"`, 400);
+    if (action === 'swap' && replaces) assertNoSetsToday(snapOf(d), { date, sessionKey, exerciseKey: replaces });
 
     d.custom.push({
       id: d.seq++, session_key: sessionKey, date, kind: action,
@@ -277,6 +314,16 @@ const routes = {
     });
     await store.save();
     return { ok: true, action, exerciseKey, replaces: replaces ?? null };
+  },
+
+  // The list behind "can't do this" on one card.
+  'GET /api/session/swaps': async (_b, params) => {
+    const d = await requireBlock();
+    return blockSwapList(snapOf(d), {
+      date: params.get('date') || todayISO(),
+      sessionKey: params.get('session') || null,
+      exerciseKey: params.get('for'),
+    });
   },
 
   'POST /api/session/end': async (body) => {
@@ -445,6 +492,28 @@ const routes = {
     }
     await store.save();
     reply.sessionLogId = session.id;
+    return reply;
+  },
+
+  // "Can't do this": the other pairs for that body part, each with the weight
+  // it would start at.
+  'GET /api/ffe/swaps': async (_b, params) =>
+    ffeSwapList(ffeSnapOf(await doc()), {
+      date: params?.get('date') || todayISO(),
+      workout: params?.get('workout'),
+      pairKey: params?.get('pair'),
+    }),
+
+  // Change one card for today (swap, something else, do it later) or change
+  // it back. The change is a row in `custom` against today's date; the
+  // program itself is never rewritten.
+  'POST /api/ffe/swap': async (body) => {
+    const d = await doc();
+    const { reply, writes } = ffeSwapAction(ffeSnapOf(d), body);
+    d.custom ||= [];
+    if (writes.remove.length) d.custom = d.custom.filter((c) => !writes.remove.includes(c.id));
+    if (writes.add) d.custom.push({ id: d.seq++, ...writes.add, created_at: new Date().toISOString() });
+    await store.save();
     return reply;
   },
 

@@ -131,7 +131,7 @@ CREATE TABLE IF NOT EXISTS session_custom (
   -- The day it applies to. A swap is "the rack was busy today", not a change
   -- to the program: tomorrow the plan's lift is back.
   date         TEXT    NOT NULL DEFAULT '',
-  kind         TEXT    NOT NULL,              -- add | swap | remove
+  kind         TEXT    NOT NULL,              -- add | swap | remove | later | other
   exercise_key TEXT    NOT NULL,
   replaces     TEXT,                          -- the plan lift a swap stands in for
   created_at   TEXT    NOT NULL DEFAULT (datetime('now'))
@@ -156,6 +156,8 @@ CREATE TABLE IF NOT EXISTS settings (
 // refuses a duplicate column and there is nothing to do about that but carry on.
 for (const [table, column, decl] of [
   ['session_custom', 'date', `TEXT NOT NULL DEFAULT ''`],
+  // "Something else" on a card: the name that was typed in.
+  ['session_custom', 'name', `TEXT`],
   ['set_log', 'kind', `TEXT NOT NULL DEFAULT 'working'`],
   // Full, Fast, Extended logs two rep counts per set: the first exercise and
   // the same-weight drop move. Block-mode rows simply leave it NULL.
@@ -276,10 +278,18 @@ export const q = {
     `INSERT INTO session_custom (block_id, session_key, date, kind, exercise_key, replaces)
      VALUES (?, ?, ?, ?, ?, ?)`,
   ),
+  addCustomNamed: db.prepare(
+    `INSERT INTO session_custom (block_id, session_key, date, kind, exercise_key, replaces, name)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  ),
   dropCustom: db.prepare(`DELETE FROM session_custom WHERE block_id = ? AND id = ?`),
+  // "Do it later" is addressed by the plan lift the card started as.
+  dropCustomKind: db.prepare(
+    `DELETE FROM session_custom WHERE block_id = ? AND date = ? AND session_key = ? AND kind = ? AND exercise_key = ?`,
+  ),
   // Undoing a swap means removing the row that made it, not adding another.
   dropCustomFor: db.prepare(
-    `DELETE FROM session_custom WHERE block_id = ? AND date = ? AND exercise_key = ?`,
+    `DELETE FROM session_custom WHERE block_id = ? AND date = ? AND exercise_key = ? AND kind != 'later'`,
   ),
 
   stateFor: db.prepare(`SELECT * FROM exercise_state WHERE block_id = ? AND exercise_key = ?`),

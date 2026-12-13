@@ -28,6 +28,8 @@ export function liveBreakdown(spec, weight, equipment) {
       load: spec.load,
       barWeight: spec.barWeight ?? undefined,
       sides: spec.sides ?? undefined,
+      // A named bar that is not the straight one (the hex bar on a swap).
+      bar: spec.bar ?? undefined,
     }, weight, { equipment });
     // Lighter than the bar itself (a fixed 30 lb curl bar, or a stepper still
     // on its way up): "just the bar (45 lb)" would name a different weight

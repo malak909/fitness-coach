@@ -10,6 +10,7 @@
 // easier drop move at the same weight. Two numbers, one row.
 
 import { liveBreakdown } from './load-line.js';
+import { swapPanel, swapLines } from './swap-picker.js';
 
 let C = null; // { el, api, toast, render, collapsible, setTopbar }
 export function mountFfe(ctx) { C = ctx; }
@@ -28,7 +29,9 @@ function d4(key, pair) {
     draft.set(key, {
       weight: pair.weight,
       aReps: last?.aReps ?? 13,         // middle of the 12-15 window
-      bReps: last?.bReps ?? 6,
+      // "Something else" is one move, so it has no second count.
+      bReps: pair.bName == null ? null : (last?.bReps ?? 6),
+      picking: false,                    // the "can't do this" list is open
       felt: null,                        // { areas:Set, level:number } when open
       coach: null,
       busy: false,
@@ -238,6 +241,42 @@ function pairCard(day, pair) {
     }),
   ]));
 
+  // "Can't do this": change the card for today, or change it back. Always
+  // addressed to the pair the program called for in this slot.
+  const change = async (body, msg) => {
+    try {
+      await api('/api/ffe/swap', { workout: day.workout, pairKey: pair.plannedKey, ...body }, 'POST');
+      draft.delete(pair.key);
+      lastSummary = null;
+      toast(msg, 'ok');
+      render();
+    } catch (e) {
+      // Thrown on, so the list can let go of its "busy" and take another tap.
+      if (d.picking) throw e;
+      toast(e.message, 'stop');
+    }
+  };
+  for (const line of swapLines(C, {
+    swap: pair.swap,
+    later: pair.later,
+    onBack: pair.swap && pair.canSwap ? () => change({ action: 'undo' }, 'The planned pair is back.') : null,
+    onOrder: pair.later ? () => change({ action: 'undo_later' }, 'Back in order.') : null,
+  })) card.append(line);
+
+  if (d.picking) {
+    card.append(swapPanel(C, {
+      load: () => api(`/api/ffe/swaps?workout=${day.workout}&pair=${pair.plannedKey}`),
+      onPick: (key) => change({ action: 'swap', optionKey: key }, 'Swapped for today.'),
+      onLater: pair.later || pair.order === day.pairs.length
+        ? null
+        : () => change({ action: 'later' }, 'Moved to the end of today.'),
+      onOther: (name) => change({ action: 'other', name }, 'Logged as something else for today.'),
+      onClose: () => { d.picking = false; redraw(); },
+    }));
+    return card;
+  }
+
+  const single = pair.bName == null; // "something else": one move, typed in
   const moveLine = (num, name, note) => el('div', { style: 'display:flex;gap:9px;align-items:baseline;margin-top:5px' }, [
     el('span', { class: 'pill accent', style: 'flex:0 0 auto', text: num }),
     el('div', {}, [
@@ -245,8 +284,12 @@ function pairCard(day, pair) {
       el('div', { class: 'small muted', text: note }),
     ]),
   ]);
-  card.append(moveLine('1st', pair.aName, 'Until you can\'t do another rep — aim to fail at 12–15'));
-  card.append(moveLine('2nd', pair.bName, 'Straight away: same weight, no rest, until you can\'t do another'));
+  if (single) {
+    card.append(moveLine('did', pair.aName, 'Log the weight and reps you did'));
+  } else {
+    card.append(moveLine('1st', pair.aName, 'Until you can\'t do another rep — aim to fail at 12–15'));
+    card.append(moveLine('2nd', pair.bName, 'Straight away: same weight, no rest, until you can\'t do another'));
+  }
   if (pair.why) {
     card.append(el('div', { class: 'small', style: 'margin-top:4px;padding:6px 9px;border-left:3px solid var(--accent);background:var(--panel-2, rgba(127,127,127,.08));border-radius:4px' }, [
       el('strong', { text: 'Why the 2nd move works: ' }), pair.why,
@@ -264,6 +307,8 @@ function pairCard(day, pair) {
     style: 'margin:8px 0 2px;font-size:15px;font-weight:700;color:var(--accent)',
     text: bd ? bd.plain : (d.weight != null ? `${fmt(d.weight)} lb` : 'Pick a weight that fails at 12–15 reps'),
   }));
+  // A replacement says where its weight came from.
+  if (pair.swap?.note) card.append(el('div', { class: 'small muted', text: pair.swap.note }));
 
   // Logged sets. Tap one to fix it: a mistyped weight would otherwise become
   // next session's starting point.
@@ -284,7 +329,10 @@ function pairCard(day, pair) {
       },
     }, [
       el('span', { class: 'small', text:
-        `✓ ${fmt(s.weight)} lb — ${fmt(s.aReps)} on the 1st, ${s.bReps != null ? fmt(s.bReps) + ' on the 2nd' : '2nd not logged'}${s.pain >= 4 ? ` · pain ${s.pain}/10` : ''}` }),
+        (single
+          ? `✓ ${s.weight != null ? fmt(s.weight) + ' lb — ' : ''}${fmt(s.aReps)} reps`
+          : `✓ ${fmt(s.weight)} lb — ${fmt(s.aReps)} on the 1st, ${s.bReps != null ? fmt(s.bReps) + ' on the 2nd' : '2nd not logged'}`)
+        + (s.pain >= 4 ? ` · pain ${s.pain}/10` : '') }),
       el('span', { class: 'small muted', style: 'flex:0 0 auto', text: 'fix ✎' }),
     ]));
   }
@@ -310,8 +358,8 @@ function pairCard(day, pair) {
       onSet: (v) => { d.weight = v; redraw(); },
     }));
   }
-  card.append(stepperRow('1st reps', d.aReps, { step: 1, min: 0, onSet: (v) => { d.aReps = v; redraw(); } }));
-  card.append(stepperRow('2nd reps', d.bReps, { step: 1, min: 0, onSet: (v) => { d.bReps = v; redraw(); } }));
+  card.append(stepperRow(single ? 'Reps' : '1st reps', d.aReps, { step: 1, min: 0, onSet: (v) => { d.aReps = v; redraw(); } }));
+  if (!single) card.append(stepperRow('2nd reps', d.bReps, { step: 1, min: 0, onSet: (v) => { d.bReps = v; redraw(); } }));
 
   if (d.felt) card.append(feltPanel(d, redraw));
 
@@ -346,6 +394,13 @@ function pairCard(day, pair) {
       text: d.felt ? 'never mind' : 'felt off',
       onclick: () => { d.felt = d.felt ? null : { areas: new Set(), level: null }; redraw(); },
     }),
+    // The equipment is taken: open the list of what to do instead. Only
+    // before a set is logged, and not on a card that is already a swap (that
+    // one says "put it back" at the top).
+    pair.canSwap && !pair.swap ? el('button', {
+      class: 'btn sm', text: 'can\'t do this',
+      onclick: () => { d.picking = true; d.felt = null; redraw(); },
+    }) : null,
   ]));
 
   return card;
@@ -362,8 +417,9 @@ function setEditor(day, pair, s, redraw) {
   if (pair.load !== 'bw') {
     box.append(stepperRow('Weight', e.weight, { step: pair.step, min: 0, onSet: (v) => { e.weight = v; redraw(); } }));
   }
-  box.append(stepperRow('1st reps', e.aReps, { step: 1, min: 0, onSet: (v) => { e.aReps = v; redraw(); } }));
-  box.append(stepperRow('2nd reps', e.bReps, { step: 1, min: 0, onSet: (v) => { e.bReps = v; redraw(); } }));
+  const single = pair.bName == null;
+  box.append(stepperRow(single ? 'Reps' : '1st reps', e.aReps, { step: 1, min: 0, onSet: (v) => { e.aReps = v; redraw(); } }));
+  if (!single) box.append(stepperRow('2nd reps', e.bReps, { step: 1, min: 0, onSet: (v) => { e.bReps = v; redraw(); } }));
 
   const send = async (body, msg) => {
     try {
@@ -411,6 +467,7 @@ function summaryCard(r) {
         el('strong', { style: 'font-size:14px', text: dcn.muscle }),
         el('span', { class: 'pill ' + (dcn.rule === 'GO UP' ? 'ok' : dcn.rule === 'STOP' ? 'stop' : dcn.rule === 'GO DOWN' ? 'warn' : ''), text: dcn.rule }),
       ]),
+      dcn.swapped ? el('div', { class: 'small warn-text', text: `Today's replacement: ${dcn.swapped}` }) : null,
       el('div', { class: 'small muted', text: dcn.reason }),
       dcn.call && dcn.rule !== 'HOLD' ? el('div', { class: 'small', text: dcn.call }) : null,
     ]));

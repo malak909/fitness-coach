@@ -16,8 +16,12 @@
 //     answer is wrong without it and it is asked for exactly where it matters.
 //     In pounds it is saved to the gym profile, so the trap bar deadlift card
 //     uses the same number.
+//   - "Drop the weight 20-30%" (Tony, with a screenshot of that instruction):
+//     after a set at 205 he wants the burnout weight worked out, not to do the
+//     percentage himself at the bar. Three buttons under the answer name the
+//     lighter loads; tapping one shows its plates, and one tap goes back.
 
-import { plateCalc, stepWeight, shownWeight, UNIT, IMPLEMENTS, START_LB } from './core/platecalc.mjs';
+import { plateCalc, stepWeight, shownWeight, dropWeights, UNIT, IMPLEMENTS, START_LB } from './core/platecalc.mjs';
 import { loadedSvg } from './plates.js';
 
 const KEY = 'calc:v1';
@@ -156,7 +160,58 @@ export function plateCalcCard({ el, toast, equipment, saveHexBar }) {
         `${S.imp === 'hex' ? 'Hex bar' : 'Bar'} ${fmt(r.bar)} ${unit}. Total ${both}` }));
     }
 
+    const drop = dropPicker();
+    if (drop) out.append(drop);
+
     if (S.imp === 'hex') out.append(hexBarPicker());
+  }
+
+  // "Drop the weight 20-30%" for a burnout set: the lighter loads, named, so
+  // nobody is doing percentages at the bar. While a drop is showing, the
+  // buttons keep working from the weight that was dropped FROM — 30% after
+  // 20% is 30% off the set weight, not a drop of a drop.
+  function dropPicker() {
+    const unit = S.unit;
+    const args = { implement: S.imp, unit, bar: barIn(S.imp, unit), plates: platesIn(unit) };
+    const dropped = S.drop && S.drop.imp === S.imp ? S.drop : null;
+    const base = dropped ? shownWeight(dropped.base, args) : shown();
+    const drops = dropWeights({ ...args, weight: base });
+    if (!drops.length) return null;
+    const now = answer(shown()).total;
+
+    const row = el('div', { class: 'chips', style: 'flex-wrap:wrap' }, drops.map((d) => el('button', {
+      type: 'button',
+      class: 'chip sm' + (dropped && Math.abs(d.weight - now) < 0.01 ? ' sel' : ''),
+      text: `${fmt(d.weight)} ${unit} · ${d.pct}% off`,
+      'aria-label': `Drop ${d.pct} percent, to ${fmt(d.weight)} ${unit}`,
+      onclick: () => {
+        if (!dropped) S.drop = { imp: S.imp, base: { ...S.w[S.imp] } };
+        S.w[S.imp] = { v: d.weight, u: unit }; keep();
+        input.value = fmt(d.weight);
+        drawOut();
+      },
+    })));
+
+    const kids = [
+      el('div', { class: 'small', style: 'font-weight:600;margin-bottom:6px', text: 'Burnout: drop the weight 20–30%' }),
+      row,
+    ];
+    if (dropped) {
+      kids.push(el('p', { class: 'small muted', style: 'margin:6px 0 0', text:
+        `Dropped from ${fmt(base)} ${unit}. The plates above are for the lighter weight.` }));
+      kids.push(el('button', {
+        type: 'button', class: 'btn sm', style: 'margin-top:8px', text: `Back to ${fmt(base)} ${unit}`,
+        onclick: () => {
+          S.w[S.imp] = { ...dropped.base }; S.drop = null; keep();
+          input.value = fmt(shown());
+          drawOut();
+        },
+      }));
+    } else {
+      kids.push(el('p', { class: 'small muted', style: 'margin:6px 0 0', text:
+        `From ${fmt(now)} ${unit}. Tap one to see its plates.` }));
+    }
+    return el('div', { class: 'calc-hex' }, kids);
   }
 
   // A hex bar is the one bar whose weight nobody can assume.
@@ -194,6 +249,8 @@ export function plateCalcCard({ el, toast, equipment, saveHexBar }) {
     const text = input.value.trim();
     const v = Number(text);
     if (text === '' || !Number.isFinite(v) || v < 0) { drawOut(true); return; }
+    // A typed weight is a new starting point, not a drop from the old one.
+    S.drop = null;
     S.w[S.imp] = { v, u: S.unit }; keep();
     drawOut();
   });
@@ -215,6 +272,7 @@ export function plateCalcCard({ el, toast, equipment, saveHexBar }) {
     const v = stepWeight({
       implement: S.imp, unit: S.unit, weight: shown(), bar: barIn(S.imp, S.unit), plates: platesIn(S.unit), dir,
     });
+    S.drop = null;
     S.w[S.imp] = { v, u: S.unit }; keep();
     input.value = fmt(v);
     drawOut();

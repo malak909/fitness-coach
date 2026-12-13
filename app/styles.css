@@ -327,6 +327,41 @@ button.weight-num:active { color: var(--accent); }
 }
 .calc-hex { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
 
+/* ---- "can't do this": the list of what to do instead ---- */
+.swap-panel { margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+.swap-group {
+  font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em;
+  color: var(--muted); margin: 12px 0 5px;
+}
+/* A whole row is the button: these get hit with one thumb between sets. */
+.swap-opt {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 3px;
+  width: 100%; min-height: var(--tap); padding: 9px 11px; margin: 0 0 6px;
+  border: 1px solid var(--line); border-radius: 10px;
+  background: var(--panel-2); color: var(--text);
+  font: inherit; text-align: left; cursor: pointer;
+}
+.swap-opt:active { filter: brightness(.9); }
+.swap-kit { font-size: 12px; font-weight: 600; color: var(--muted); }
+.swap-name { font-size: 14.5px; font-weight: 600; line-height: 1.3; }
+.swap-how { display: flex; flex-wrap: wrap; gap: 5px 6px; margin-top: 2px; }
+.swap-tag {
+  font-size: 12px; font-weight: 700; line-height: 1.25; padding: 3px 7px; border-radius: 6px;
+  background: rgba(127,127,127,.16); color: var(--muted);
+}
+.swap-tag.own { background: rgba(63,191,127,.14); color: var(--ok); }
+.swap-tag.calc { background: rgba(79,156,249,.14); color: var(--accent); }
+.swap-tag.test { background: rgba(232,163,61,.14); color: var(--warn); }
+.swap-tag.stop { background: rgba(226,87,76,.16); color: var(--stop); }
+.swap-other { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+.swap-other input { flex: 1 1 auto; min-width: 0; }
+.swap-other .btn { flex: 0 0 auto; }
+/* On a changed card: what it stands in for, and the way back. */
+.swap-banner {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 4px 10px; margin-top: 5px;
+}
+
 /* The sentence version, for when the picture is not enough or you are unsure. */
 .load-plain {
   margin: 6px 0 0; text-align: center;

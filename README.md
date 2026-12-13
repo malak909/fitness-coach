@@ -305,6 +305,8 @@ calendar your running is.
 | `core/plan.mjs` | the whole block — sessions, rep ranges, run progression, tests, goals. **Edit here to change the program.** |
 | `core/library.mjs` | the rest of the gym — lifts you can swap in or add, each with its caution |
 | `core/equivalence.mjs` | what one lift is worth in another — the stand-in maths, and what it refuses to convert |
+| `core/swaps.mjs` | the "can't do this" list for both programs, and the rule for each replacement's starting weight |
+| `app/swap-picker.js` | that list on a card: the rows, do it later, something else |
 | `app/chart.js` | the progress line, drawn as SVG from what core/ computed |
 | `core/starting.mjs` | what to put on the bar on day one, so week 1 has a number to calibrate from |
 | `core/equipment.mjs` | the gym the app assumes — bar weights, plate tree, dumbbell rack, stack steps. Every loading call snaps to it |
@@ -329,7 +331,43 @@ calendar your running is.
 | `selftest-equivalence.mjs` | `node selftest-equivalence.mjs` — stand-in weights and the one-thread round trip |
 | `selftest-logging.mjs` | `node selftest-logging.mjs` — warm-ups stay out of the rules, previous sets, progress |
 | `selftest-equipment.mjs` | `node selftest-equipment.mjs` — 64 assertions: the gym profile changes the calls, an empty one changes nothing, and the leg press is called per side |
+| `selftest-swaps.mjs` | `node selftest-swaps.mjs` — 133 assertions: the swap list, each replacement's starting weight, the planned lift keeping its own numbers, and the 20–30% drop |
 | `data/coach.db` | PC data. Git-ignored. **Testing the PC server? Point it at a throwaway file with `COACH_DB=path` — that is the only variable `db.mjs` reads, and any other name silently writes here.** |
+
+## Can't do this: a swap for today
+
+Every bench is taken, so you press dumbbells. Logging that on the bench card would tell
+next week to load the bar to 55 lb. So every workout card, in both programs, has a
+**can't do this** button:
+
+1. Tap it and pick what you will do instead from a short list for that body part. The
+   closest match is on top: the same move on other equipment, then other moves.
+2. The card changes **for today only**. The sets are saved under what you actually did,
+   the planned lift keeps its own numbers, and it is back next time.
+3. **Do it later** moves the card to the end of today's list. **Something else** takes a
+   typed name and logs it, with nothing carried forward.
+
+Each row on the list says what weight to start with:
+
+| It says | When | Example |
+| --- | --- | --- |
+| Your last weight | You have done that replacement before | *70 lb dumbbell in each hand* |
+| Worked out for you | The same move between a bar and two dumbbells | A 225 lb bench is 93 lb a hand, so the 90s |
+| Same plates | A Smith machine, counted as plates only | *45 + 45 each side = 180 lb of plates* |
+| Same total | The same lift on a hex bar | 185 lb on either bar |
+| Start light, find it | Machines and cables: no honest number exists | Pick a weight you are sure of, then adjust |
+| No weight | Bodyweight | |
+
+The dumbbell rule is the one the Arvo calculator uses: two dumbbells together come to
+83% of the bar (Saeterbakken and colleagues, 2011, measured on the bench press), and the
+app names the pair just below. Going the other way it divides by 0.83 and names the
+nearest load at or below. Your own number replaces it after the first time.
+
+The list is `core/swaps.mjs`: 73 pairs across the ten body parts for Full, Fast,
+Extended (47 already in the program, 26 added on its own rule — the harder move first,
+then an easier one at the same weight) and two to four replacements for each of the
+8-week block's 26 lifts. A swap can be made, or put back, only while nothing is logged
+on the card. `selftest-swaps.mjs` pins all of it.
 
 ## Plate calculator
 
@@ -351,6 +389,12 @@ quick reference — what do I put on it?
 | Keeps each weight as typed | Converting in place drifts: 135 lb is closest to 60 kg, and 60 kg is closest to 130 lb |
 | Uses 20 kg as the big kilo plate | Every kilo gym has 20s; not every one has 25s |
 | Asks how heavy the hex bar is | 45 to 65 lb and rarely marked — the one bar nobody can assume |
+
+**Drop the weight 20–30%.** Under the answer, three buttons name the lighter loads for a
+burnout set — from 205 lb: *165 lb · 20% off*, *155 lb · 25% off*, *145 lb · 30% off*.
+Tap one and the picture and the "each side" line change to that weight; **Back to 205
+lb** returns. Each is rounded to something the plates can make, the same way as any
+other weight.
 
 **The leg press takes plates.** It has a peg each side, so its cards — Leg press in the
 8-week block's Lower B, and the leg press calf raises in Full, Fast, Extended workout 3 —

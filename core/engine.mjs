@@ -14,6 +14,7 @@ import { LIBRARY } from './library.mjs';
 import { equivalentTarget, toReference, fromReference, learnedRatio } from './equivalence.mjs';
 import { runGate } from './analysis.mjs';
 import { normalizeEquipment } from './equipment.mjs';
+import { BLOCK_SWAPS, blockSwapRule, blockDirection } from './swaps.mjs';
 
 /**
  * The gym profile for this block, from settings.
@@ -58,10 +59,33 @@ export function sessionExercises(snap, sessionKey, dateISO = null) {
     .filter((c) => c.session_key === sessionKey && (!c.date || !dateISO || c.date === dateISO))
     .sort((a, b) => (a.id ?? 0) - (b.id ?? 0));
 
-  let list = base.map((e) => ({ ...e }));
+  // `slotKey` is the plan lift a card started as: what "do it later" and "put
+  // it back" are addressed to, whatever is standing in the slot by then.
+  let list = base.map((e) => ({ ...e, slotKey: e.key }));
+  const later = new Map();
   for (const m of mods) {
     if (m.kind === 'remove') {
       list = list.filter((e) => e.key !== m.exercise_key);
+      continue;
+    }
+    if (m.kind === 'later') {
+      later.set(m.exercise_key, m.id ?? 1);
+      continue;
+    }
+    if (m.kind === 'other') {
+      // "Something else": a name typed in. It takes the slot's sets and reps
+      // so it can be logged like any other card, and carries nothing forward.
+      const i = list.findIndex((e) => e.key === m.replaces);
+      if (i >= 0) {
+        const was = list[i];
+        list[i] = {
+          key: m.exercise_key, name: m.name || 'Something else',
+          sets: was.sets, repLow: was.repLow, repHigh: was.repHigh,
+          unit: was.unit, perSide: !!was.perSide, load: 'plain', region: was.region,
+          slotKey: was.slotKey ?? was.key,
+          replacedKey: m.replaces, replacedName: was.name, other: true,
+        };
+      }
       continue;
     }
     const def = lookupExercise(m.exercise_key);
@@ -73,16 +97,34 @@ export function sessionExercises(snap, sessionKey, dateISO = null) {
       // the dose. Keeping the reps is also what makes the equivalent weight
       // mean anything — "the same thing with dumbbells" is same reps, matched load.
       if (i >= 0) {
+        // On the "can't do this" list (core/swaps.mjs)? Then the list says how
+        // its weight is found and what it is called.
+        const curated = blockSwapRule(m.replaces, def.key);
+        // A hold swapped for a rep exercise (or back) keeps its own numbers:
+        // "10 reps" of a side plank is not a prescription.
+        const sameUnit = (def.unit ?? 'reps') === (list[i].unit ?? 'reps');
+        const keepDose = !curated || sameUnit;
         list[i] = {
           ...def,
+          ...(curated?.label ? { name: curated.label } : {}),
           sets: list[i].sets,
-          repLow: list[i].repLow, repHigh: list[i].repHigh,
+          repLow: keepDose ? list[i].repLow : def.repLow,
+          repHigh: keepDose ? list[i].repHigh : def.repHigh,
+          slotKey: list[i].slotKey ?? m.replaces,
           replacedKey: m.replaces, replacedName: list[i].name,
+          swapRule: curated?.rule ?? null, swapFlag: curated?.flag ?? null,
         };
-      } else list.push({ ...def, added: true });
+      } else list.push({ ...def, added: true, slotKey: def.key });
     } else if (m.kind === 'add') {
-      list.push({ ...def, added: true });
+      list.push({ ...def, added: true, slotKey: def.key });
     }
+  }
+  // "Do it later": to the end of today's list, in the order it was asked.
+  if (later.size) {
+    const moved = list
+      .filter((e) => later.has(e.slotKey))
+      .sort((a, b) => later.get(a.slotKey) - later.get(b.slotKey));
+    list = [...list.filter((e) => !later.has(e.slotKey)), ...moved.map((e) => ({ ...e, later: true }))];
   }
   return list;
 }
@@ -131,17 +173,56 @@ export function dayPlan(snap, dateISO = todayISO(), pick = null) {
   const equipment = equipOf(snap);
 
   const exercises = sessionExercises(snap, sessionKey, dateISO).map((ex) => {
-    const st = snap.states.find((s) => s.exercise_key === ex.key);
+    // "Something else" is a different exercise every time: nothing is
+    // remembered for it.
+    const st = ex.other ? null : snap.states.find((s) => s.exercise_key === ex.key);
     const p = prescribe(ex, st, week, { bodyweight: block.start_weight, equipment });
     const done = loggedSets.filter((s) => s.exercise_key === ex.key);
 
-    // A lift standing in for another takes its target from that lift's thread,
-    // translated into this implement. That is the whole point of a swap: you
-    // are not starting a new exercise, you are chasing the same number with
-    // whatever was free. equivalentTarget() prefers a ratio measured from this
-    // person's own logs over any published one.
+    // A replacement from the "can't do this" list says where its weight came
+    // from, and opens at that weight until something is logged on it: its own
+    // last weight, or the planned lift's carried across where there is an
+    // honest way to carry it. A machine gets no number at all. The planned
+    // lift keeps its own numbers either way.
+    let swap = null;
     let standsIn = null;
-    if (ex.replacedKey) {
+    if (ex.replacedKey && ex.other) {
+      swap = {
+        instead: ex.replacedName, basis: 'other', flag: null, other: true,
+        note: 'Logged as something else. The planned lift keeps its own numbers, and nothing carries over from this.',
+      };
+      p.suggested = false;
+      // It could be anything, so it is only asked what was used.
+      if (p.weight == null) {
+        p.breakdown = { ...p.breakdown, plain: 'Put in the weight you used', text: 'put in the weight you used' };
+        p.call = p.breakdown.text;
+      }
+    } else if (ex.replacedKey && ex.swapRule) {
+      const original = lookupExercise(ex.replacedKey);
+      const origState = snap.states.find((s) => s.exercise_key === ex.replacedKey);
+      const theirs = origState?.working_weight
+        ?? (original ? prescribe(original, null, week, { bodyweight: block.start_weight, equipment }).weight : null);
+      const dir = blockDirection({
+        planned: original ?? { name: ex.replacedName, load: null },
+        theirs, repl: ex, rule: ex.swapRule, own: st?.working_weight ?? null, equipment,
+      });
+      swap = { instead: ex.replacedName, basis: dir.basis, note: dir.note, flag: ex.swapFlag ?? null, other: false };
+      // `undefined` = another day's lift with nothing logged yet: its usual
+      // opening offer stands.
+      if (!done.length && st?.working_weight == null && dir.weight !== undefined) {
+        p.weight = dir.weight;
+        p.suggested = false;
+        p.breakdown = loadBreakdown(ex, dir.weight, { equipment });
+        if (dir.basis === 'test') {
+          p.breakdown = { ...p.breakdown, plain: 'Start light and find it', text: 'start light and find it' };
+        }
+        p.call = p.breakdown.text;
+      }
+    } else if (ex.replacedKey) {
+      // A swap made outside that list (the library picker): the lift takes its
+      // target from the planned lift's thread, translated into this implement.
+      // equivalentTarget() prefers a ratio measured from this person's own
+      // logs over any published one.
       const original = lookupExercise(ex.replacedKey);
       const origState = snap.states.find((s) => s.exercise_key === ex.replacedKey);
       const origWeight = origState?.working_weight
@@ -168,6 +249,12 @@ export function dayPlan(snap, dateISO = todayISO(), pick = null) {
     return {
       ...p,
       standsIn,
+      swap,
+      // The plan lift this card started as, and whether today's changes can
+      // still be made to it: only while nothing is logged on the card.
+      slotKey: ex.slotKey ?? ex.key,
+      later: !!ex.later,
+      canSwap: !done.length && !ex.added && (ex.replacedKey ? !!(ex.swapRule || ex.other) : !!BLOCK_SWAPS[ex.key]),
       logged: done.map((s) => ({
         id: s.id, setIndex: s.set_index, weight: s.weight, reps: s.reps, rpe: s.rpe,
         painBack: s.pain_back, painHip: s.pain_hip, painShoulder: s.pain_shoulder,
@@ -239,7 +326,9 @@ export function logSet(snap, input) {
   const week = weekOf(snap.block.start_date, date) || 1;
   const sessionKey = input.sessionKey || sessionKeyForDate(date);
   const session = SESSIONS[sessionKey];
-  const ex = sessionExercises(snap, sessionKey).find((e) => e.key === input.exerciseKey);
+  // The date matters: a swap belongs to its own day, so without it last
+  // Monday's "the rack was taken" would still be standing in the slot today.
+  const ex = sessionExercises(snap, sessionKey, date).find((e) => e.key === input.exerciseKey);
   if (!ex) {
     throw Object.assign(new Error(`${input.exerciseKey} is not in ${session.name}`), { status: 400 });
   }
@@ -341,7 +430,7 @@ export function logSet(snap, input) {
 /** Shorthand entry: "squat 135x10 rpe 7 pain 1" -> the same shape logSet takes. */
 export function fromShorthand(line, dateISO = todayISO(), snap = { custom: [] }) {
   const sessionKey = sessionKeyForDate(dateISO);
-  const candidates = sessionExercises(snap, sessionKey);
+  const candidates = sessionExercises(snap, sessionKey, dateISO);
   const parsed = parseShorthand(line, candidates);
   if (parsed.error) return { parsed, error: parsed.error };
   return {
@@ -424,20 +513,26 @@ export function endSession(snap, { date = todayISO(), sessionKey, status, notes 
 
     const st = snap.states.find((s) => s.exercise_key === ex.key);
     const settled = d.rule === 'STOP' ? current.weight : d.nextWeight;
-    stateWrites.push({
-      exercise_key: ex.key,
-      working_weight: settled,
-      week1_weight: week === 1 ? current.weight : (st?.week1_weight ?? null),
-      last_decision: d.rule,
-      last_reason: d.reason,
-      swapped_to: d.swapTo ?? null,
-    });
+    // "Something else" was typed in for one day: it has no next time to set.
+    if (!ex.other) {
+      stateWrites.push({
+        exercise_key: ex.key,
+        working_weight: settled,
+        week1_weight: week === 1 ? current.weight : (st?.week1_weight ?? null),
+        last_decision: d.rule,
+        last_reason: d.reason,
+        swapped_to: d.swapTo ?? null,
+      });
+    }
 
-    // One thread per movement. A lift done as a stand-in still advances the
-    // lift it replaced, translated back through the same ratio that set its
-    // target — otherwise a month of "the rack was busy" leaves your bench
-    // showing no progress at all, which is simply false.
-    if (ex.replacedKey && settled != null) {
+    // A replacement from the "can't do this" list leaves the planned lift
+    // alone: its sets were saved under what was actually done, and the planned
+    // lift keeps its own numbers.
+    //
+    // A swap made outside that list keeps the older rule — one thread per
+    // movement. A lift done as a stand-in still advances the lift it replaced,
+    // translated back through the same ratio that set its target.
+    if (ex.replacedKey && settled != null && !ex.swapRule && !ex.other) {
       const original = lookupExercise(ex.replacedKey);
       const origState = snap.states.find((s) => s.exercise_key === ex.replacedKey);
       const back = original ? backToOriginal(snap, ex, settled, original) : null;
@@ -543,4 +638,69 @@ export function rederiveState(snap, exerciseKey) {
     last_reason: st?.last_reason ?? null,
     ...keep,
   };
+}
+
+// ------------------------------------------------------------ can't do this
+
+/**
+ * The list behind "can't do this" on one card: the replacements chosen for
+ * that lift (core/swaps.mjs), each with the weight it would open at today.
+ * `exerciseKey` is the plan lift on the card.
+ */
+export function blockSwapList(snap, { date = todayISO(), sessionKey, exerciseKey } = {}) {
+  const key = sessionKey || sessionKeyForDate(date);
+  const week = weekOf(snap.block.start_date, date) || 1;
+  const equipment = equipOf(snap);
+  const opts = { bodyweight: snap.block.start_weight, equipment };
+  const today = sessionExercises(snap, key, date);
+  const planned = today.find((e) => e.key === exerciseKey);
+  if (!planned) {
+    throw Object.assign(new Error(`${exerciseKey} is not on today's ${SESSIONS[key]?.name ?? 'workout'}.`), { status: 400 });
+  }
+  const theirs = snap.states.find((s) => s.exercise_key === exerciseKey)?.working_weight
+    ?? prescribe(planned, null, week, opts).weight;
+
+  const options = (BLOCK_SWAPS[exerciseKey] ?? []).map(([replKey, rule, extra]) => {
+    const def = lookupExercise(replKey);
+    // Already on today's card: swapping to it would do nothing.
+    if (!def || today.some((e) => e.key === replKey)) return null;
+    const sameUnit = (def.unit ?? 'reps') === (planned.unit ?? 'reps');
+    const repl = {
+      ...def, sets: planned.sets,
+      repLow: sameUnit ? planned.repLow : def.repLow, repHigh: sameUnit ? planned.repHigh : def.repHigh,
+    };
+    const own = snap.states.find((s) => s.exercise_key === replKey)?.working_weight ?? null;
+    const dir = blockDirection({ planned, theirs, repl, rule, own, equipment });
+    const weight = dir.weight === undefined ? prescribe(def, null, week, opts).weight : dir.weight;
+    const say = weight != null ? loadBreakdown(repl, weight, { equipment }).plain : null;
+    const short = dir.basis === 'own' ? `Your last weight: ${say}`
+      : dir.basis === 'start' ? (say ? `Suggested start: ${say}` : 'No weight yet')
+      : dir.basis === 'same' ? `${repl.load === 'db' ? 'Same dumbbells' : 'Same pin'}: ${say}`
+      : dir.basis === 'total' ? `Same total: ${say}`
+      : dir.basis === 'calc' ? `Worked out: ${say}`
+      : dir.basis === 'none' ? 'No weight'
+      : 'Start light, find it';
+    // Another day's lift says which day, so "your last weight" has a source.
+    const home = rule === 'own' ? SESSIONS[ALL_EXERCISES[replKey]?.sessionKey]?.name : null;
+    return {
+      key: replKey, name: extra?.label ?? def.name, kit: home ? `From ${home}` : null,
+      basis: dir.basis, short, flag: extra?.flag ?? null,
+    };
+  }).filter(Boolean);
+
+  return { date, sessionKey: key, planned: planned.name, options };
+}
+
+/**
+ * A card can be changed, or changed back, only while nothing is logged on it
+ * today: sets stay with the lift they were done on.
+ */
+export function assertNoSetsToday(snap, { date, sessionKey, exerciseKey }) {
+  const log = snap.sessions.find((s) => s.date === date && s.session_key === sessionKey);
+  if ((log?.sets ?? []).some((r) => r.exercise_key === exerciseKey)) {
+    throw Object.assign(
+      new Error('Sets are already logged on this card today. Delete them first, then change it.'),
+      { status: 409 },
+    );
+  }
 }

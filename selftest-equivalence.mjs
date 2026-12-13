@@ -54,10 +54,10 @@ const machine = LIBRARY.machine_chest_press;
 {
   const e = equivalentTarget({}, bench, 185, dbBench);
   ok('barbell 185 converts to dumbbells', e.weight != null, `${e.weight} each hand`);
-  // Two dumbbells at ~80% of the bar: 185 x 0.8 / 2 = 74 -> 75 on a 5 lb rack.
-  ok('and lands where the ratio says', near(e.weight, 74, 3), String(e.weight));
+  // Two dumbbells at 83% of the bar: 185 x 0.83 / 2 = 76.8 -> 75 on a 5 lb rack.
+  ok('and lands where the ratio says', near(e.weight, 76.8, 3), String(e.weight));
   ok('it says the number is an estimate', e.basis === 'table', e.basis);
-  ok('and explains the rule of thumb', /80%/.test(e.note ?? ''), e.note);
+  ok('and explains the rule of thumb', /83%/.test(e.note ?? ''), e.note);
   ok('it names what hitting it is worth', e.reference === 'horizontal press', e.reference);
 }
 
