@@ -149,3 +149,114 @@ export function loadGlyph(kind) {
       return '';
   }
 }
+
+// ------------------------------------------------- the plate calculator's picture
+//
+// barbellSvg() above draws the bar a workout card asks for. This draws whatever
+// the calculator is set to — a barbell, a hex bar or a leg press sled — at a
+// fixed width, so the picture does not jump about as the weight is typed, and
+// in the accent colour so the plates read on the dark theme as well as the
+// light one. Plates are seen edge-on, heaviest nearest the middle, mirrored.
+
+// Height and thickness by rank: 0 is the full-size plate.
+const RANK_H = [1.00, 0.86, 0.72, 0.54, 0.42, 0.32];
+const RANK_W = [20, 18, 17, 15, 14, 13];
+const RANKS = {
+  lb: { 45: 0, 35: 1, 25: 2, 10: 3, 5: 4, 2.5: 5 },
+  kg: { 25: 0, 20: 0, 15: 1, 10: 2, 5: 3, 2.5: 4, 1.25: 5 },
+};
+const rankOf = (weight, unit) => {
+  const r = (RANKS[unit] ?? RANKS.lb)[weight];
+  if (r != null) return r;
+  // A plate this gym has that the table does not: place it by size.
+  const big = unit === 'kg' ? 20 : 45;
+  return Math.max(0, Math.min(5, Math.round((1 - Math.min(1, weight / big)) * 5)));
+};
+
+const C_BAR = '#8a929c';
+const C_DARK = '#6c757f';
+const C_INK = '#06203d';
+
+/**
+ * kind     'barbell' | 'hex' | 'legpress'
+ * perSide  plates on ONE side, heaviest first — from core/platecalc.mjs
+ * unit     'lb' | 'kg' (decides how big each plate is drawn)
+ * caption  the line under the picture ("45 lb bar")
+ * label    what a screen reader says instead of the picture
+ */
+export function loadedSvg({ kind = 'barbell', perSide = [], unit = 'lb', caption = '', label = '' } = {}) {
+  const W = 340, H = 150, PAD = 6, midY = 62, MAX_H = 112;
+  const GAP = 2, COLLAR = 5, END = 7, S_MIN = 96, S_MAX = 134;
+
+  const stack = perSide.map((w) => { const r = rankOf(w, unit); return { w, h: RANK_H[r] * MAX_H, t: RANK_W[r] }; });
+  const needed = stack.reduce((a, p) => a + p.t + GAP, 0);
+  const room = S_MAX - COLLAR - END - 3;
+  const f = needed > room ? room / needed : 1;           // many plates: thinner, same sleeve
+  const sleeve = Math.min(S_MAX, Math.max(S_MIN, needed * f + COLLAR + END + 3));
+  const xl = PAD + sleeve, xr = W - PAD - sleeve;        // where each sleeve meets the middle
+  const n = (v) => Math.round(v * 100) / 100;
+  const parts = [];
+  const rect = (x, y, w, h, rx, fill, extra = '') =>
+    `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" rx="${rx}" fill="${fill}"${extra}/>`;
+
+  if (kind === 'hex') {
+    // Seen from above: you stand inside the frame, a handle at each hand.
+    const d = Math.min(28, (xr - xl) * 0.28), hh = 38;
+    parts.push(rect(PAD, midY - 4, xl - PAD, 8, 4, C_BAR), rect(xr, midY - 4, W - PAD - xr, 8, 4, C_BAR));
+    parts.push(
+      `<polygon points="${n(xl)},${midY} ${n(xl + d)},${midY - hh} ${n(xr - d)},${midY - hh} ${n(xr)},${midY} `
+      + `${n(xr - d)},${midY + hh} ${n(xl + d)},${midY + hh}" fill="none" stroke="${C_BAR}" stroke-width="7" stroke-linejoin="round"/>`,
+    );
+    for (const x of [xl + d + 8, xr - d - 8]) {
+      parts.push(`<line x1="${n(x)}" y1="${midY - 15}" x2="${n(x)}" y2="${midY + 15}" stroke="${C_DARK}" stroke-width="6" stroke-linecap="round"/>`);
+    }
+  } else if (kind === 'legpress') {
+    // The sled, with a peg each side. Its own weight is not part of the number.
+    parts.push(rect(PAD, midY - 4, xl - PAD + 4, 8, 4, C_BAR), rect(xr - 4, midY - 4, W - PAD - xr + 4, 8, 4, C_BAR));
+    parts.push(rect(xl, midY - 36, xr - xl, 72, 10, 'var(--panel-2)', ` stroke="${C_BAR}" stroke-width="3"`));
+    for (const dy of [-14, 0, 14]) {
+      parts.push(`<line x1="${n(xl + 14)}" y1="${midY + dy}" x2="${n(xr - 14)}" y2="${midY + dy}" stroke="${C_DARK}" stroke-width="3" stroke-linecap="round" opacity=".7"/>`);
+    }
+  } else {
+    parts.push(rect(PAD, midY - 4, W - PAD * 2, 8, 4, C_BAR));
+    for (let i = -2; i <= 2; i++) parts.push(rect(W / 2 + i * 7 - 1, midY - 6, 2, 12, 0, C_DARK));
+  }
+
+  // Where the sleeve begins.
+  parts.push(rect(xl - 3, midY - 11, 6, 22, 2, C_DARK), rect(xr - 3, midY - 11, 6, 22, 2, C_DARK));
+
+  let cursor = 3;
+  for (const p of stack) {
+    const t = p.t * f;
+    const text = String(p.w);
+    const upright = text.length >= 3;                    // "2.5" runs up the plate, "45" across it
+    const fits = upright ? t >= 11 : t >= 14;
+    for (const side of [1, -1]) {
+      const x = side === 1 ? xr + cursor : xl - cursor - t;
+      const cx = n(x + t / 2);
+      parts.push(rect(x, midY - p.h / 2, t, p.h, 2.5, 'var(--accent)', ' stroke="rgba(6,32,61,.4)" stroke-width=".75"'));
+      if (fits) {
+        parts.push(
+          `<text x="${cx}" y="${midY}" fill="${C_INK}" font-size="${upright ? 10 : 11}" font-weight="700" text-anchor="middle"`
+          + ` dominant-baseline="central"${upright ? ` transform="rotate(-90 ${cx} ${midY})"` : ''}>${text}</text>`,
+        );
+      }
+    }
+    cursor += t + GAP * f;
+  }
+  // Collars, pinning each stack.
+  if (stack.length) {
+    parts.push(rect(xr + cursor, midY - 10, COLLAR, 20, 2, C_DARK), rect(xl - cursor - COLLAR, midY - 10, COLLAR, 20, 2, C_DARK));
+  }
+
+  if (caption) {
+    parts.push(`<text x="${W / 2}" y="${H - 8}" fill="currentColor" font-size="12.5" text-anchor="middle">${escapeXml(caption)}</text>`);
+  }
+
+  return `<svg class="calc-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img"`
+    + ` aria-label="${escapeXml(label || caption)}">${parts.join('')}</svg>`;
+}
+
+function escapeXml(s) {
+  return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}

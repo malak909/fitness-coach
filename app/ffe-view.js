@@ -470,13 +470,14 @@ export async function weighInCard() {
 
 // ---------------------------------------------------------------- Plan tab
 
-export async function viewFfePlan(equipmentCard) {
+export async function viewFfePlan(topCard) {
   const { el, api, setTopbar, collapsible } = C;
   const p = await api('/api/ffe/plan');
   setTopbar('The program', 'Full, Fast, Extended — Jim Stoppani');
   const wrap = el('div');
 
-  if (equipmentCard) wrap.append(equipmentCard);
+  // The plate calculator, handed in by ui.js so both programs share one.
+  if (topCard) wrap.append(topCard);
 
   wrap.append(el('div', { class: 'card' }, [
     el('h2', { text: 'How it runs' }),

@@ -277,8 +277,9 @@ which points were estimated rather than measured.
 miss either and the verdict says the next block changes exercises, not load, regardless
 of the other five.
 
-**Plan** — how the block runs, one card per workout, the run progression, the coach
-prompt, and your data controls.
+**Plan** — the plate calculator (what goes on each side of a barbell, a hex bar or a leg
+press), how the block runs, one card per workout, the run progression, the coach prompt,
+and your data controls.
 
 ## The rules it enforces
 
@@ -306,13 +307,15 @@ calendar your running is.
 | `core/equivalence.mjs` | what one lift is worth in another — the stand-in maths, and what it refuses to convert |
 | `app/chart.js` | the progress line, drawn as SVG from what core/ computed |
 | `core/starting.mjs` | what to put on the bar on day one, so week 1 has a number to calibrate from |
-| `core/equipment.mjs` | what your gym actually has — bar weights, plate tree, dumbbell rack, stack steps. Every loading call snaps to it |
+| `core/equipment.mjs` | the gym the app assumes — bar weights, plate tree, dumbbell rack, stack steps. Every loading call snaps to it |
 | `core/progression.mjs` | rules engine, plate math, loading calls, shorthand parser. `loadBreakdown()` is the single source for every way a weight is shown — drawn, spoken or logged |
 | `core/analysis.mjs` | weekly review, goal scoring, run gate — pure, over a snapshot |
 | `core/engine.mjs` | today's prescription, the live set call, end-of-session |
 | `app/ui.js` | the shell: today, log, review, goals, plan |
 | `app/session.js` | the between-sets screen — one exercise at a time, three taps a set |
-| `app/plates.js` | draws the loaded barbell from the plates core/ chose |
+| `app/plates.js` | draws the loaded barbell from the plates core/ chose, and the plate calculator's barbell, hex bar and leg press |
+| `core/platecalc.mjs` | the plate calculator's maths — per-side plates for a weight, the closest loadable weight, lb ↔ kg |
+| `app/calc.js` | the plate calculator card on the Plan tab |
 | `app/` | `local-api.js` runs core on-device; `net-api.js` talks to the server |
 | `app/sw.js` | service worker — what makes it work with no signal |
 | `build.mjs` | assembles `dist/` and `public/` |
@@ -320,40 +323,46 @@ calendar your running is.
 | `server.mjs`, `db.mjs` | the PC server and its SQLite adapter |
 | `selftest.mjs` | `node selftest.mjs` — rules and plate math |
 | `selftest-phone.mjs` | `node selftest-phone.mjs` — the built phone app, end to end |
-| `selftest-plates.mjs` | `node selftest-plates.mjs` — 87 assertions on plate math and the drawing |
+| `selftest-plates.mjs` | `node selftest-plates.mjs` — 168 assertions on plate math, the drawing and the plate calculator |
 | `selftest-session.mjs` | `node selftest-session.mjs` — starting weights, swaps, added lifts, corrections |
 | `selftest-equivalence.mjs` | `node selftest-equivalence.mjs` — stand-in weights and the one-thread round trip |
 | `selftest-logging.mjs` | `node selftest-logging.mjs` — warm-ups stay out of the rules, previous sets, progress |
 | `selftest-equipment.mjs` | `node selftest-equipment.mjs` — 44 assertions: the gym profile changes the calls, and an empty one changes nothing |
 | `data/coach.db` | PC data. Git-ignored. **Testing the PC server? Point it at a throwaway file with `COACH_DB=path` — that is the only variable `db.mjs` reads, and any other name silently writes here.** |
 
-## Your gym
+## Plate calculator
 
-Every loading call reads an equipment profile: **Plan tab → "Your gym — equipment"**.
-It is the first card on the page, because a wrong bar weight makes every number below
-it wrong too.
+**Plan tab → "Plate calculator"**, right under the program switch on both programs. It
+sits where the "Your gym — equipment" settings card used to be: a form about the plate
+tree was information nobody standing at a rack needs. What was asked for instead is a
+quick reference — what do I put on it?
 
-| Setting | Why it changes a number |
+- Pick **Barbell**, **Hex bar** or **Leg press**, and **lb** or **kg**.
+- Type a weight. − and + take one big plate off each side, or add one.
+- It draws the load and says it: *Each side: 2 × 45 lb. Bar 45 lb. Total 225 lb (102 kg).*
+
+| It does this | Because |
 | --- | --- |
-| Straight bar / trap bar | A hex bar that really weighs 55 makes "225" a 215 lb pull, every session, invisibly |
-| Plates on the tree | No 2.5s means 140 is not makeable from 135 — the smallest honest jump becomes 10 |
-| Heaviest dumbbells | Above the rack, the app stops prescribing a dumbbell that does not exist and tells you to add reps or swap |
-| Dumbbell / stack steps | On a stack that jumps 10, "add 5" is not a smaller step, it is no step at all |
-| Pin vs plates, per machine | "Set the pin to 70" and "hang 45 + 25 on it" are different instructions |
+| Names the same plates a workout card does | Both use one rule (`platesFrom`), so they cannot disagree about 185 |
+| Says "the closest is 140 lb" for 138 | A weight the plates cannot make is rounded to the nearest one, out loud; a tie goes down |
+| Counts plates only on the leg press | The sled weighs something different on every machine |
+| Converts when you flip lb ↔ kg | "The program says 225 lb — what is that in these plates?" (102.5 kg: two 20s and a 1.25 a side) |
+| Keeps each weight as typed | Converting in place drifts: 135 lb is closest to 60 kg, and 60 kg is closest to 130 lb |
+| Uses 20 kg as the big kilo plate | Every kilo gym has 20s; not every one has 25s |
+| Asks how heavy the hex bar is | 45 to 65 lb and rarely marked — the one bar nobody can assume |
 
-The profile travels with an export, so restoring a backup does not mean re-entering the
-plate tree. An empty profile behaves exactly as the app did before any of this existed —
-`selftest-equipment.mjs` pins that, so the defaults cannot drift.
-
-**Weigh the trap bar.** It is the one number the app cannot infer and the only one that
-is wrong by default. Stand on a scale holding it. Until then it assumes 45 lb.
+The gym profile behind the loading calls is still there (`core/equipment.mjs`): a 45 lb
+bar, plates from 45 down to 2.5, dumbbells to 100, pin stacks in 5s. It is simply not a
+form any more. The hex bar's weight chosen in the calculator is saved into it, so the
+trap bar deadlift card uses the same number; anything set in the old card keeps working
+and travels with an export. `selftest-equipment.mjs` pins the defaults.
 
 ## Still open (from the doc's own list)
 
 - [ ] Exact profile wording into the prompt
 - [ ] Back / hip / shoulder details — which side, what movements hurt
-- [ ] Clay gym equipment list — fill in "Your gym" above; the per-machine pin/plates
-      toggle covers the part that used to need a code change
+- [ ] Gym equipment list — the settings card is gone; the app assumes a standard gym and
+      asks only for the hex bar's weight. Next for the plate calculator: the machines
 - [ ] Book PT with a new provider and fold their exercises into Wednesday
 
 ## Not medical advice

@@ -289,6 +289,44 @@ button.weight-num:active { color: var(--accent); }
 .glyph-wrap { display: flex; justify-content: center; margin: 8px 0 2px; }
 .glyph { width: 70px; height: 70px; }
 
+/* ---- plate calculator (Plan tab) ---- */
+/* Equal segments, one selected: barbell / hex bar / leg press, and lb / kg. */
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; margin: 8px 0; }
+.seg button {
+  appearance: none; min-height: var(--tap); padding: 0 4px;
+  border: 1px solid var(--line); border-radius: 10px;
+  background: var(--panel-2); color: var(--text);
+  font: inherit; font-size: 15px; font-weight: 600; cursor: pointer;
+}
+.seg button.sel { background: var(--accent); border-color: var(--accent); color: #06203d; }
+/* scroll-margin: where the row stops under the fixed header when it is
+   scrolled to on focus (see calc.js). */
+.calc-weight {
+  display: grid; grid-template-columns: 58px 1fr 58px; gap: 8px; margin: 8px 0 0;
+  scroll-margin-top: 74px;
+}
+.calc-step {
+  appearance: none; height: 58px; padding: 0;
+  border: 1px solid var(--line); border-radius: 10px;
+  background: var(--panel-2); color: var(--text);
+  font-size: 28px; font-weight: 500; line-height: 1; cursor: pointer;
+}
+.calc-step:active { background: var(--accent); color: #06203d; }
+.calc-input {
+  height: 58px; min-height: 58px; padding: 0 8px; text-align: center;
+  font-size: 28px; font-weight: 700; -moz-appearance: textfield;
+}
+.calc-input::-webkit-outer-spin-button,
+.calc-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.calc-pic { margin: 14px 0 4px; }
+.calc-svg { display: block; width: 100%; height: auto; max-width: 440px; margin: 0 auto; color: var(--muted); }
+.calc-side { font-size: 17px; font-weight: 700; line-height: 1.35; margin: 6px 0 3px; }
+.calc-note {
+  font-size: 13.5px; margin: 6px 0; padding: 8px 10px; border-radius: 8px;
+  border-left: 3px solid var(--warn); background: var(--panel-2);
+}
+.calc-hex { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+
 /* The sentence version, for when the picture is not enough or you are unsure. */
 .load-plain {
   margin: 6px 0 0; text-align: center;
