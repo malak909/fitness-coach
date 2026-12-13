@@ -563,3 +563,134 @@ console.log(process.exitCode ? '\nFAILURES above (leg press).' : 'Leg press chec
   ok('a blank name is refused', e3?.status === 400, e3?.message);
 }
 console.log(process.exitCode ? '\nFAILURES above (can\'t do this).' : 'Swap checks passed too.');
+
+// ----------------------------- Daily Grind and Shortcut to Shred, on the phone
+{
+  console.log('\n--- Daily Grind and Shortcut to Shred ---\n');
+  const rejects = async (fn) => { try { await fn(); return null; } catch (e) { return e; } };
+  // Made-up workouts in the right shape: the real lists are never in the repo.
+  const { FIXTURE } = await import('./selftest-rx-fixture.mjs');
+  const before = await api('/api/export');
+  const ffeBefore = before.sessions.filter((s) => String(s.session_key).startsWith('ffe_w')).length;
+  const blockBefore = (await api('/api/dashboard')).attendance.counted;
+
+  await api('/api/settings', { program: 'grind' }, 'POST');
+  ok('the program can be switched to Daily Grind', (await api('/api/settings')).program === 'grind');
+
+  // Before the program file is loaded: the rules, and how to load the file.
+  ok('no program file yet: Today has no cards', (await api('/api/rx/day?program=grind')).loaded === false);
+  let gplan = await api('/api/rx/plan?program=grind');
+  ok('but the plan page has the rules and the rep table', gplan.loaded === false && gplan.how.length >= 8
+    && gplan.weeks.length === 5 && gplan.weeks[1].days[0].reps === '3–6' && gplan.weeks[0].days[0].items.length === 0);
+  ok('the app says the lists are not loaded', JSON.stringify((await api('/api/rx/lists')).loaded) === '{"grind":false,"shred":false}');
+  const noSet = await rejects(() => api('/api/rx/set', { program: 'grind', week: 1, n: 1, key: 'lift_incline_bench', weight: 100, reps: 9 }, 'POST'));
+  ok('and nothing can be logged without them', noSet?.status === 409 && noSet?.code === 'no_lists', noSet?.message);
+  const wrong = await rejects(() => api('/api/rx/lists', { doc: JSON.stringify(before) }, 'POST'));
+  ok('a backup is refused as a program file, in words', wrong?.status === 400 && /backup of your logs/.test(wrong?.message ?? ''), wrong?.message);
+
+  const loaded = await api('/api/rx/lists', { doc: JSON.stringify(FIXTURE) }, 'POST');
+  ok('the program file loads both programs', loaded.ok && loaded.names.join() === 'Daily Grind,Shortcut to Shred' && loaded.loaded.grind && loaded.loaded.shred);
+  gplan = await api('/api/rx/plan?program=grind');
+  ok('now the plan page has five weeks of five workouts, written out', gplan.loaded && gplan.weeks.every((w) => w.days.length === 5 && w.days[0].items.length === 12));
+  const splan = await api('/api/rx/plan?program=shred');
+  ok('and Shred has six weeks of six days', splan.loaded && splan.weeks.length === 6 && splan.weeks.every((w) => w.days.length === 6));
+
+  const D = '2027-09-06';
+  let day = await api(`/api/rx/day?program=grind&date=${D}`);
+  ok('Daily Grind opens on week 1, workout 1', day.loaded && day.label === 'Week 1 · Workout 1' && day.slots.length === 12, day.label);
+  const press = 'lift_incline_bench';
+  let r = await api('/api/rx/set', { program: 'grind', week: 1, n: 1, date: D, key: press, weight: 185, reps: 9 }, 'POST');
+  ok('a set logs and answers', r.ok && /Keep 185 lb/.test(r.reply), r.reply);
+  r = await api('/api/rx/set', { program: 'grind', week: 1, n: 1, date: D, key: press, weight: 1850, reps: 8 }, 'POST');
+  day = await api(`/api/rx/day?program=grind&date=${D}`);
+  const typo = day.slots[0].logged.at(-1);
+  ok('a typo is on the card', typo.weight === 1850 && day.slots[0].weight === 1850);
+  await api('/api/rx/set/edit', { id: typo.id, weight: 185 }, 'POST');
+  day = await api(`/api/rx/day?program=grind&date=${D}`);
+  ok('and can be fixed', day.slots[0].logged.at(-1).weight === 185 && day.slots[0].weight === 185);
+
+  const end = await api('/api/rx/end', { program: 'grind', week: 1, n: 1, date: D }, 'POST');
+  ok('finishing gives a line per lift', end.decisions.length === 1 && end.decisions[0].rule === 'HOLD', end.decisions[0]?.reason);
+  let dump = await api('/api/export');
+  ok('the weight is remembered for those reps', dump.states.some((s) => s.exercise_key === 'lift_incline_bench@8-10' && s.working_weight === 185));
+  ok('the workout is marked done', dump.sessions.some((s) => s.session_key === 'grind_1_1' && s.status === 'done'));
+
+  // Fixing a set in a finished workout decides it again.
+  day = await api(`/api/rx/day?program=grind&date=${D}&week=1&n=1`);
+  const fixed = await api('/api/rx/set/edit', { id: day.slots[0].logged[0].id, reps: 14 }, 'POST');
+  dump = await api('/api/export');
+  ok('fixing a finished workout works its weights out again', fixed.redecided === true
+    && dump.states.find((s) => s.exercise_key === 'lift_incline_bench@8-10').working_weight > 185);
+  const more = await api('/api/rx/set', { program: 'grind', week: 1, n: 1, date: D, key: 'lift_deadlift', weight: 135, reps: 9 }, 'POST');
+  ok('adding a set to a finished workout decides it again too', more.redecided === true
+    && (await api('/api/export')).states.some((s) => s.exercise_key === 'lift_deadlift@8-10'));
+  day = await api(`/api/rx/day?program=grind&date=${D}&week=1&n=1`);
+  const gone = await api('/api/rx/set/edit', { id: day.slots.find((s) => s.key === 'lift_deadlift').logged[0].id, remove: true }, 'POST');
+  ok('a set can be deleted', gone.removed === true);
+
+  // The next day, and the next week's estimate.
+  day = await api('/api/rx/day?program=grind&date=2027-09-07');
+  ok('the schedule moves on', day.label === 'Week 1 · Workout 2' && day.head.reps === '18–20');
+  day = await api('/api/rx/day?program=grind&date=2027-09-13&week=2&n=1');
+  ok('next week\'s press is an estimate, with its drop', day.slots[0].basis === 'est' && day.slots[0].lastSet?.kind === 'drop',
+    `${day.slots[0].weight} ${day.slots[0].lastSet?.short}`);
+
+  // The same lift, the other program.
+  const shred = await api('/api/rx/day?program=shred&date=2027-09-13');
+  ok('Shred opens on week 1, day 1 and knows the press from Daily Grind',
+    shred.label === 'Week 1 · Day 1' && shred.slots[0].key === press && shred.slots[0].weight != null, `${shred.slots[0].weight} ${shred.slots[0].basis}`);
+
+  // Can't do this.
+  const S = '2027-09-14';
+  const list = await api(`/api/rx/swaps?program=shred&week=1&n=1&date=${S}&slot=${press}`);
+  ok('the swap list offers dumbbells first', list.options[0].key === 'lift_incline_db_press' && list.options[0].basis === 'calc', list.options[0].short);
+  await api('/api/rx/swap', { program: 'shred', week: 1, n: 1, date: S, slot: press, action: 'swap', optionKey: 'lift_incline_db_press' }, 'POST');
+  let card = (await api(`/api/rx/day?program=shred&date=${S}&week=1&n=1`)).slots[0];
+  ok('the card changes for today', card.key === 'lift_incline_db_press' && card.plannedKey === press && card.swap?.instead === 'Incline bench press');
+  await api('/api/rx/swap', { program: 'shred', week: 1, n: 1, date: S, slot: press, action: 'undo' }, 'POST');
+  await api('/api/rx/swap', { program: 'shred', week: 1, n: 1, date: S, slot: press, action: 'other', name: 'Floor press' }, 'POST');
+  card = (await api(`/api/rx/day?program=shred&date=${S}&week=1&n=1`)).slots[0];
+  ok('something else takes the slot', card.name === 'Floor press' && card.swap.other === true);
+  await api('/api/rx/set', { program: 'shred', week: 1, n: 1, date: S, key: card.key, weight: 150, reps: 10 }, 'POST');
+  const stuck = await rejects(() => api('/api/rx/swap', { program: 'shred', week: 1, n: 1, date: S, slot: press, action: 'undo' }, 'POST'));
+  ok('with a set on it, it stays', stuck?.status === 409, stuck?.message);
+  await api('/api/rx/swap', { program: 'shred', week: 1, n: 1, date: S, slot: 'lift_dips', action: 'later' }, 'POST');
+  ok('do it later moves the card to the end',
+    (await api(`/api/rx/day?program=shred&date=${S}&week=1&n=1`)).slots.at(-1).key === 'lift_dips');
+
+  const pr = await api('/api/rx/progress?program=grind&date=2027-09-14');
+  ok('progress says where the program stands', pr.loaded && pr.doneCount === 1 && pr.total === 25 && pr.nextLabel === 'Week 1 · Workout 2');
+  ok('and what was done last on a lift', pr.sections[0].lifts[0].last?.includes('185 lb'), pr.sections[0].lifts[0].last);
+
+  // Nothing here touched the other two programs.
+  dump = await api('/api/export');
+  ok('Full, Fast, Extended keeps every workout', dump.sessions.filter((s) => String(s.session_key).startsWith('ffe_w')).length === ffeBefore);
+  ok('the 8-week block does not count these workouts', (await api('/api/dashboard')).attendance.counted === blockBefore);
+  const bday = await api('/api/day?date=2027-09-06');
+  ok('and still serves its own day', !!bday.session?.key);
+
+  // Starting the block over keeps both new programs' logs, and the lists.
+  const rxSessions = dump.sessions.filter((s) => /^(grind|shred)_/.test(s.session_key)).length;
+  const rxStates = dump.states.filter((s) => /^lift_/.test(s.exercise_key)).length;
+  await api('/api/block', { startDate: '2027-09-20' }, 'POST');
+  dump = await api('/api/export');
+  ok('starting a block keeps Daily Grind and Shred workouts',
+    rxSessions > 0 && dump.sessions.filter((s) => /^(grind|shred)_/.test(s.session_key)).length === rxSessions);
+  ok('and their remembered weights', rxStates > 0 && dump.states.filter((s) => /^lift_/.test(s.exercise_key)).length === rxStates);
+  ok('and today\'s changes', dump.custom.some((c) => c.session_key === 'shred_1_1' && c.kind === 'other'));
+  ok('and the loaded program file', (await api('/api/rx/lists')).loaded.grind === true);
+
+  // The lists travel with a backup, and an older backup does not wipe them.
+  ok('a backup carries the lists', dump.programs?.grind?.workouts?.length === 5 && dump.programs?.shred?.days?.length === 36);
+  const old = structuredClone(dump);
+  delete old.programs;
+  await api('/api/import', { doc: old });
+  ok('restoring a backup made before program files keeps the lists on the device', (await api('/api/rx/lists')).loaded.shred === true);
+  await api('/api/import', { doc: { ...structuredClone(dump), programs: {} } });
+  ok('a backup that says there are none is believed', (await api('/api/rx/lists')).loaded.grind === false);
+  await api('/api/import', { doc: dump });
+  ok('and the full backup brings them back', (await api('/api/rx/day?program=grind&date=2027-09-21')).loaded === true);
+
+  await api('/api/settings', { program: 'ffe' }, 'POST');
+}
+console.log(process.exitCode ? '\nFAILURES above (Daily Grind, Shred).' : 'Daily Grind and Shred checks passed too.');

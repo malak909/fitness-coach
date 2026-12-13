@@ -31,3 +31,7 @@ android/app/src/main/res/mipmap-*/
 
 # Built APK (produced by build-apk.cmd)
 *.apk
+
+# Exercise lists for programs that come from a paid members' area. They are
+# loaded into the app from a file on your own device and are never published.
+private/

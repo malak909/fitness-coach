@@ -29,10 +29,11 @@ echo   [2/3] Checking the rules engine...
 "!NODE_EXE!" selftest-equipment.mjs >nul || goto :fail
 "!NODE_EXE!" selftest-ffe.mjs >nul || goto :fail
 "!NODE_EXE!" selftest-swaps.mjs >nul || goto :fail
+"!NODE_EXE!" selftest-rx.mjs >nul || goto :fail
 
 echo   [3/3] Building the APK...
 pushd android
-call gradlew.bat assembleRelease --console=plain -q || (popd & goto :fail)
+call .\gradlew.bat assembleRelease --console=plain -q || (popd & goto :fail)
 popd
 
 copy /y "android\app\build\outputs\apk\release\app-release.apk" "FitnessCoach.apk" >nul

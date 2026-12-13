@@ -14,6 +14,11 @@ import { libraryFor } from './core/library.mjs';
 import { DEFAULT_EQUIPMENT, normalizeEquipment } from './core/equipment.mjs';
 import { FFE_WORKOUTS, FFE_RULES } from './core/ffe.mjs';
 import { ffeDay, ffeLogSet, ffeEndWorkout, ffeSwapList, ffeSwapAction } from './core/ffe-engine.mjs';
+import { isOtherProgramKey } from './core/programs.mjs';
+import {
+  rxDay, rxLogSet, rxEndWorkout, rxSwapList, rxSwapAction, rxPlan, rxProgress, rxWhere,
+  rxReadLists, rxListsStatus, rxListNames,
+} from './core/rx-engine.mjs';
 import {
   weeklyReview, scoreGoals, runGate, blockReview, attendance, liftsForWeek, exerciseProgress,
 } from './core/analysis.mjs';
@@ -42,9 +47,9 @@ async function requireBlock() {
   return d;
 }
 
-// Both programs keep their logs in the one stored document. Full, Fast,
-// Extended keys everything "ffe_w..."; the 8-week block owns the rest.
-const isFfeKey = (k) => typeof k === 'string' && k.startsWith('ffe_w');
+// Every program keeps its logs in the one stored document, told apart by how
+// a key starts (core/programs.mjs). The 8-week block owns whatever is not
+// another program's.
 
 /**
  * The 8-week block's view of the document: its own sessions and lift states
@@ -56,12 +61,25 @@ const isFfeKey = (k) => typeof k === 'string' && k.startsWith('ffe_w');
 const snapOf = (d) => ({
   ...d,
   custom: d.custom ?? [],
-  sessions: d.sessions.filter((s) => !isFfeKey(s.session_key)),
-  states: d.states.filter((s) => !isFfeKey(s.exercise_key)),
+  sessions: d.sessions.filter((s) => !isOtherProgramKey(s.session_key)),
+  states: d.states.filter((s) => !isOtherProgramKey(s.exercise_key)),
 });
 
 /** Full, Fast, Extended reads the whole document and filters by key itself. */
 const ffeSnapOf = (d) => d;
+
+/**
+ * Daily Grind and Shortcut to Shred read the whole document too: they share
+ * lifts, so a bench press logged in one is history for the other.
+ */
+const rxSnapOf = (d) => ({ ...d, custom: d.custom ?? [], programs: d.programs ?? {} });
+
+/** After a finished workout's sets change: work its next-time weights out again. */
+function rxRedecide(d, session) {
+  const at = rxWhere(session.session_key);
+  const out = rxEndWorkout(rxSnapOf(d), { ...at, date: session.date });
+  for (const st of out.writes.states) putState(d, st);
+}
 
 function findOrMakeSession(d, date, week, sessionKey) {
   let s = d.sessions.find((x) => x.date === date && x.session_key === sessionKey);
@@ -136,12 +154,12 @@ const routes = {
       // which silently erased Full, Fast, Extended workouts, their next-time
       // weights and the whole bodyweight history the moment "Start block" was
       // tapped (or the first bodyweight was logged with no block yet).
-      d.sessions = d.sessions.filter((s) => isFfeKey(s.session_key));
-      d.states = d.states.filter((s) => isFfeKey(s.exercise_key));
+      d.sessions = d.sessions.filter((s) => isOtherProgramKey(s.session_key));
+      d.states = d.states.filter((s) => isOtherProgramKey(s.exercise_key));
       d.cardio = []; d.tests = [];
       // Today's "can't do this" changes in the other program are not the
       // block's to clear either.
-      d.custom = (d.custom ?? []).filter((c) => isFfeKey(c.session_key));
+      d.custom = (d.custom ?? []).filter((c) => isOtherProgramKey(c.session_key));
       // Check-ins stay: bodyweight is one history across both programs. They
       // are re-stamped against the new start date, so anything from before
       // this block is week 0, which the block's weekly maths ignores.
@@ -222,7 +240,7 @@ const routes = {
     const d = await requireBlock();
     const id = int(body.id);
     const session = d.sessions.find(
-      (s) => !isFfeKey(s.session_key) && (s.sets ?? []).some((r) => r.id === id),
+      (s) => !isOtherProgramKey(s.session_key) && (s.sets ?? []).some((r) => r.id === id),
     );
     if (!session) fail('That set is not there any more.', 404);
     const row = session.sets.find((r) => r.id === id);
@@ -560,6 +578,111 @@ const routes = {
     const date = body.date || todayISO();
     const s = d.sessions.find((x) => x.date === date && x.session_key === `ffe_w${body.workout}`);
     if (s) s.status = out.writes.sessionStatus;
+    for (const st of out.writes.states) putState(d, st);
+    await store.save();
+    return out.reply;
+  },
+
+  // ---- Daily Grind and Shortcut to Shred -------------------------------
+  // One set of routes for both, told apart by ?program= (or body.program).
+  // No block required: open the app, get the next workout in week order.
+
+  'GET /api/rx/plan': async (_b, params) => rxPlan(rxSnapOf(await doc()), params?.get('program')),
+
+  // The exercise lists are not in the app: they are loaded from the user's
+  // own program file and kept in the document with the logs.
+  'GET /api/rx/lists': async () => ({ loaded: rxListsStatus(rxSnapOf(await doc())) }),
+
+  'POST /api/rx/lists': async (body) => {
+    const lists = rxReadLists(body?.doc);
+    const d = await doc();
+    d.programs = { ...(d.programs ?? {}), ...lists };
+    await store.save();
+    return { ok: true, names: rxListNames(lists), loaded: rxListsStatus(rxSnapOf(d)) };
+  },
+
+  'GET /api/rx/day': async (_b, params) =>
+    rxDay(rxSnapOf(await doc()), params?.get('program'), params?.get('date') || todayISO(),
+      { week: params?.get('week'), n: params?.get('n') }),
+
+  'GET /api/rx/progress': async (_b, params) =>
+    rxProgress(rxSnapOf(await doc()), params?.get('program'), params?.get('date') || todayISO()),
+
+  'POST /api/rx/set': async (body) => {
+    const d = await doc();
+    const { reply, writes } = rxLogSet(rxSnapOf(d), body);
+    const w = writes.session;
+    const session = findOrMakeSession(d, w.date, w.week ?? 1, w.session_key);
+    session.sets.push({ id: d.seq++, ...writes.set, created_at: new Date().toISOString() });
+    // A set added to a workout that was already finished: decide it again.
+    if (session.status === 'done') {
+      rxRedecide(d, session);
+      reply.redecided = true;
+    }
+    await store.save();
+    reply.sessionLogId = session.id;
+    return reply;
+  },
+
+  // "Can't do this": the lifts that can stand in, each with its starting weight.
+  'GET /api/rx/swaps': async (_b, params) =>
+    rxSwapList(rxSnapOf(await doc()), {
+      program: params?.get('program'),
+      week: params?.get('week'),
+      n: params?.get('n'),
+      slot: params?.get('slot'),
+      date: params?.get('date') || todayISO(),
+    }),
+
+  // Change one card for today, or change it back: a row in `custom` against
+  // today's date. The program itself is never rewritten.
+  'POST /api/rx/swap': async (body) => {
+    const d = await doc();
+    const { reply, writes } = rxSwapAction(rxSnapOf(d), body);
+    d.custom ||= [];
+    if (writes.remove.length) d.custom = d.custom.filter((c) => !writes.remove.includes(c.id));
+    if (writes.add) d.custom.push({ id: d.seq++, ...writes.add, created_at: new Date().toISOString() });
+    await store.save();
+    return reply;
+  },
+
+  // Fix or remove a logged set: the same contract as the other programs.
+  'POST /api/rx/set/edit': async (body) => {
+    const d = await doc();
+    const id = int(body.id);
+    const session = d.sessions.find((s) => rxWhere(s.session_key) && (s.sets ?? []).some((r) => r.id === id));
+    if (!session) fail('That set is not there any more.', 404);
+    const row = session.sets.find((r) => r.id === id);
+    if (body.remove) {
+      session.sets = session.sets.filter((r) => r.id !== id);
+      session.sets.filter((r) => r.exercise_key === row.exercise_key).forEach((r, i) => { r.set_index = i + 1; });
+    } else {
+      if (body.weight !== undefined) row.weight = num(body.weight);
+      if (body.reps !== undefined) row.reps = int(body.reps);
+    }
+    let redecided = false, reopened = false;
+    if (session.status === 'done') {
+      if (session.sets.length) {
+        rxRedecide(d, session);
+        redecided = true;
+      } else {
+        session.status = 'in_progress';
+        reopened = true;
+      }
+    }
+    await store.save();
+    return { ok: true, removed: !!body.remove, redecided, reopened };
+  },
+
+  'POST /api/rx/end': async (body) => {
+    const d = await doc();
+    const out = rxEndWorkout(rxSnapOf(d), body);
+    const date = body.date || todayISO();
+    const s = d.sessions.find((x) => x.date === date && x.session_key === out.reply.sessionKey);
+    if (s) {
+      s.status = out.writes.sessionStatus;
+      s.ended_at = new Date().toISOString();
+    }
     for (const st of out.writes.states) putState(d, st);
     await store.save();
     return out.reply;

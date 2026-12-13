@@ -23,6 +23,15 @@
 //
 // Every future program gets its swaps from here: a pair program (Full, Fast,
 // Extended) shows pairs, a single-lift program (the 8-week block) shows lifts.
+//
+// Daily Grind and Shortcut to Shred are single-lift programs with far more
+// lifts than a hand-written table should hold, so their list is by GROUP: the
+// lifts that do the same job (core/lifts.mjs). Their weight rule is
+// rxDirection in core/rx-engine.mjs, built on the helpers here, with one more
+// answer the others never needed:
+//
+//   est     the reps change every workout, so a lift's own last weight is
+//           usually for other reps: estimated from it, and called an estimate.
 
 import { FFE_WORKOUTS, pairKey } from './ffe.mjs';
 import { DEFAULT_EQUIPMENT, snapWeight } from './equipment.mjs';
@@ -125,6 +134,7 @@ export const BASIS_LABEL = {
   total: 'same total',
   same: 'same weight',
   start: 'suggested start',
+  est: 'estimated',
   test: 'start light, find it',
   none: 'no weight',
   other: 'something else',

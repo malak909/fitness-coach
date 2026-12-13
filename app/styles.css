@@ -362,6 +362,26 @@ button.weight-num:active { color: var(--accent); }
   gap: 4px 10px; margin-top: 5px;
 }
 
+/* ---- Daily Grind: two cards that are one superset ---- */
+.superset { border-left: 3px solid var(--accent); padding-left: 9px; margin-bottom: 14px; }
+.superset .card { margin-bottom: 8px; }
+.superset .card:last-child { margin-bottom: 0; }
+.superset-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 10px; margin: 0 0 6px; }
+.superset-head strong { font-size: 14.5px; }
+
+/* ---- the last set of an exercise: a drop set or a rest-pause ---- */
+/* One quiet line while it is ahead; set apart when it is the set about to be done. */
+.lastset { margin: 5px 0 2px; color: var(--muted); }
+.lastset.now {
+  margin: 8px 0 4px; padding: 8px 10px; border-radius: 0 8px 8px 0;
+  border-left: 3px solid var(--warn); background: var(--panel-2); color: var(--text);
+}
+
+/* ---- a program's rep scheme, as its own table (Plan tab) ---- */
+.scheme { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.scheme th, .scheme td { padding: 6px 3px; text-align: center; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.scheme th { color: var(--muted); font-weight: 600; }
+
 /* The sentence version, for when the picture is not enough or you are unsure. */
 .load-plain {
   margin: 6px 0 0; text-align: center;

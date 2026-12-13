@@ -7,6 +7,8 @@ import * as sess from './session.js';
 import { lineChart } from './chart.js';
 import { mountFfe, viewFfeToday, viewFfePlan, viewFfeProgress } from './ffe-view.js';
 import { mountBlock, viewBlockToday, viewBlockProgress, resetBlockView, SHORT as BLOCK_SHORT } from './block-view.js';
+import { mountRx, viewRxToday, viewRxPlan, viewRxProgress } from './rx-view.js';
+import { PROGRAMS, isKnownProgram, isRxId } from './core/programs.mjs';
 import { plateCalcCard } from './calc.js';
 import { BUILD } from './build-info.js';
 
@@ -104,13 +106,16 @@ async function render(force) {
   if (state.program == null) {
     try {
       const s = await api('/api/settings');
-      state.program = s.program ?? 'ffe';
+      // A value this build does not know (saved by a newer one) falls back
+      // to the default rather than to a blank page.
+      state.program = isKnownProgram(s.program) ? s.program : 'ffe';
       state.equip = state.equip ?? s.equipment;
     } catch { state.program = 'ffe'; }
     applyProgramTabs();
   }
 
-  if (state.program === 'ffe' || state.program === 'block') {
+  const rx = isRxId(state.program);
+  if (state.program === 'ffe' || state.program === 'block' || rx) {
     // Re-rendering the same tab (logging a set) keeps the scroll position:
     // you are standing at a rack, and the page jumping after every set is
     // how you lose your place. Changing tabs starts at the top.
@@ -118,9 +123,12 @@ async function render(force) {
     const y = sameTab ? window.scrollY : 0;
     state._ffeTab = state.tab;
     try {
-      const views = state.program === 'ffe'
-        ? { today: viewFfeToday, plan: viewFfePlanTab, progress: viewFfeProgress }
-        : { today: viewBlockToday, plan: viewBlockPlanTab, progress: viewBlockProgress };
+      const id = state.program;
+      const views = rx
+        ? { today: () => viewRxToday(id), plan: () => viewRxPlanTab(id), progress: () => viewRxProgress(id) }
+        : id === 'ffe'
+          ? { today: viewFfeToday, plan: viewFfePlanTab, progress: viewFfeProgress }
+          : { today: viewBlockToday, plan: viewBlockPlanTab, progress: viewBlockProgress };
       const node = await (views[state.tab] ?? views.today)();
       view.innerHTML = '';
       view.append(node);
@@ -134,10 +142,10 @@ async function render(force) {
       // a different start date is on the Plan tab (Start over). One attempt
       // per try, so a failure shows its reason instead of looping.
       //
-      // On the PC, Full, Fast, Extended can hit this too: SQLite scopes every
+      // On the PC, the other programs can hit this too: SQLite scopes every
       // row to a block, so a brand-new database has nowhere to put a workout.
-      // It gets the same row, without the announcement — that program has no
-      // "start" of its own, and the 8-week block is not what was opened.
+      // They get the same row, without the announcement — those programs have
+      // no "start" of their own, and the 8-week block is not what was opened.
       if (e.data?.code === 'no_block' && !autoStartTried) {
         autoStartTried = true;
         let failed = null;
@@ -1254,27 +1262,41 @@ function applyProgramTabs() {
   }
 }
 
-// Switch between the two programs the app knows. Logs are keyed differently
-// per program, so flipping back and forth loses nothing.
+// Switch between the programs the app knows (core/programs.mjs). Workouts are
+// keyed differently per program, so flipping back and forth loses nothing.
 function programCard() {
-  const pick = (value, label) => el('button', {
-    class: 'chip sm' + (state.program === value ? ' sel' : ''), text: label,
+  const pick = (p) => el('button', {
+    class: 'chip sm' + (state.program === p.id ? ' sel' : ''), text: p.name,
+    'aria-pressed': state.program === p.id ? 'true' : 'false',
     onclick: async () => {
-      if (state.program === value) return;
+      if (state.program === p.id) return;
       try {
-        await api('/api/settings', { program: value }, 'POST');
-        state.program = value; state.tab = 'today'; state._ffeTab = null; state.day = null;
+        await api('/api/settings', { program: p.id }, 'POST');
+        state.program = p.id; state.tab = 'today'; state._ffeTab = null; state.day = null;
         applyProgramTabs();
-        toast(label + ' is now the program.', 'ok');
+        toast(p.name + ' is now the program.', 'ok');
         render(true);
       } catch (e) { toast(e.message, 'stop'); }
     },
   });
+  const now = PROGRAMS.find((p) => p.id === state.program);
   return el('div', { class: 'card' }, [
     el('h2', { text: 'Program' }),
-    el('p', { class: 'small muted', text: 'Each program keeps its own logs — switching loses nothing.' }),
-    el('div', { class: 'chips' }, [pick('ffe', 'Full, Fast, Extended'), pick('block', '8-week block')]),
+    el('div', { class: 'chips', style: 'flex-wrap:wrap' }, PROGRAMS.map(pick)),
+    now ? el('p', { class: 'small', style: 'margin:9px 0 2px', text: now.blurb }) : null,
+    el('p', { class: 'small muted', style: 'margin:0', text: 'Each program keeps its own workouts. Switching loses nothing.' }),
   ]);
+}
+
+// The Plan tab for Daily Grind and Shortcut to Shred: the same order as the
+// other programs — switch, plate calculator, the program, data, version.
+async function viewRxPlanTab(program) {
+  await loadEquip();
+  const wrap = await viewRxPlan(program, calcCard());
+  wrap.prepend(programCard());
+  wrap.append(await dataCard());
+  wrap.append(versionCard());
+  return wrap;
 }
 
 async function viewFfePlanTab() {
@@ -1759,4 +1781,5 @@ async function boot() {
 const equipment = () => state.equip;
 mountFfe({ el, api, toast, render, collapsible, setTopbar, equipment });
 mountBlock({ el, api, toast, render, collapsible, setTopbar, dayQuery, equipment });
+mountRx({ el, api, toast, render, collapsible, setTopbar, equipment });
 boot();

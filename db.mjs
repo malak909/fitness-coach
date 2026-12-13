@@ -217,12 +217,21 @@ export const q = {
         pain_back, pain_hip, pain_shoulder, form_clean, kind, notes)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ),
-  // A new block takes the other program's rows with it; see POST /api/block.
-  moveFfeSessions: db.prepare(
-    `UPDATE session_log SET block_id = ? WHERE block_id = ? AND substr(session_key, 1, 5) = 'ffe_w'`,
+  // A new block takes the other programs' rows with it; see POST /api/block.
+  // The prefixes are the ones in core/programs.mjs. GLOB, not LIKE: an
+  // underscore is a wildcard in LIKE.
+  moveOtherSessions: db.prepare(
+    `UPDATE session_log SET block_id = ? WHERE block_id = ?
+       AND (session_key GLOB 'ffe_w*' OR session_key GLOB 'grind_*' OR session_key GLOB 'shred_*')`,
   ),
-  moveFfeStates: db.prepare(
-    `UPDATE exercise_state SET block_id = ? WHERE block_id = ? AND substr(exercise_key, 1, 5) = 'ffe_w'`,
+  moveOtherStates: db.prepare(
+    `UPDATE exercise_state SET block_id = ? WHERE block_id = ?
+       AND (exercise_key GLOB 'ffe_w*' OR exercise_key GLOB 'lift_*' OR exercise_key GLOB 'lifto_*')`,
+  ),
+  // Today's "can't do this" changes in those programs go with them.
+  moveOtherCustom: db.prepare(
+    `UPDATE session_custom SET block_id = ? WHERE block_id = ?
+       AND (session_key GLOB 'ffe_w*' OR session_key GLOB 'grind_*' OR session_key GLOB 'shred_*')`,
   ),
   copyCheckin: db.prepare(
     `INSERT INTO checkin

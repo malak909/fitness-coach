@@ -12,7 +12,7 @@
 // set, or no weight.
 const TAG = {
   own: 'own', start: 'own',
-  calc: 'calc', plates: 'calc', total: 'calc', same: 'calc',
+  calc: 'calc', plates: 'calc', total: 'calc', same: 'calc', est: 'calc',
   test: 'test', none: 'none',
 };
 
@@ -22,6 +22,7 @@ const TAG = {
  *   load()         async -> { options: [{ key, group?, kit?, name, basis, short, flag? }] }
  *   onPick(key)    async — swap to that option
  *   onLater()      async, or null to leave the row out (the card is already last)
+ *   laterText      what "Do it later" moves, where it is more than this card
  *   onOther(name)  async — log something typed in instead
  *   onClose()
  * }
@@ -84,7 +85,7 @@ export function swapPanel({ el, toast }, opts) {
     // Always the last two lines.
     box.append(el('div', { class: 'swap-group', text: 'Or' }));
     if (opts.onLater) {
-      box.append(way('Do it later', 'Moves this card to the end of today. Nothing else changes.',
+      box.append(way('Do it later', opts.laterText ?? 'Moves this card to the end of today. Nothing else changes.',
         () => run(opts.onLater)));
     }
     if (!typing) {

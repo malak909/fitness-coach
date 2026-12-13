@@ -18,6 +18,11 @@ import { libraryFor } from './core/library.mjs';
 import { DEFAULT_EQUIPMENT, normalizeEquipment } from './core/equipment.mjs';
 import { FFE_WORKOUTS, FFE_RULES } from './core/ffe.mjs';
 import { ffeDay, ffeLogSet, ffeEndWorkout, ffeSwapList, ffeSwapAction } from './core/ffe-engine.mjs';
+import { isOtherProgramKey } from './core/programs.mjs';
+import {
+  rxDay, rxLogSet, rxEndWorkout, rxSwapList, rxSwapAction, rxPlan, rxProgress, rxWhere,
+  rxReadLists, rxListsStatus, rxListNames,
+} from './core/rx-engine.mjs';
 import {
   weeklyReview, scoreGoals, runGate, blockReview, attendance, liftsForWeek, exerciseProgress,
 } from './core/analysis.mjs';
@@ -52,20 +57,30 @@ function requireBlock() {
   return b;
 }
 
-const isFfeKey = (k) => typeof k === 'string' && k.startsWith('ffe_w');
-
 /**
- * The 8-week block's view: its own sessions and lift states only. Full, Fast,
- * Extended rows share these tables (keyed "ffe_w..."), and without this the
- * block's attendance counted the other program's workouts.
+ * The 8-week block's view: its own sessions and lift states only. The other
+ * programs' rows share these tables, told apart by how a key starts
+ * (core/programs.mjs), and without this the block's attendance counted their
+ * workouts.
  */
 function snapshot() {
   const s = fullSnapshot();
   return {
     ...s,
-    sessions: s.sessions.filter((x) => !isFfeKey(x.session_key)),
-    states: s.states.filter((x) => !isFfeKey(x.exercise_key)),
+    sessions: s.sessions.filter((x) => !isOtherProgramKey(x.session_key)),
+    states: s.states.filter((x) => !isOtherProgramKey(x.exercise_key)),
   };
+}
+
+const putState = (blockId, st) => q.upsertState.run(
+  blockId, st.exercise_key, st.working_weight, st.week1_weight,
+  st.last_decision, st.last_reason, st.swapped_to,
+);
+
+/** After a finished Daily Grind or Shred workout's sets change: decide it again. */
+function rxRedecide(blockId, sessionKey, date) {
+  const out = rxEndWorkout(fullSnapshot(), { ...rxWhere(sessionKey), date });
+  for (const st of out.writes.states) putState(blockId, st);
 }
 
 /** Everything in the active block, in the plain shape core/ expects. */
@@ -79,11 +94,24 @@ function fullSnapshot() {
     tests: q.testsInBlock.all(block.id),
     states: q.statesInBlock.all(block.id),
     custom: q.customInBlock.all(block.id),
+    // Exercise lists loaded from the user's own program file.
+    programs: storedPrograms(),
     // The gym profile. Without this the engine falls back to a generic gym and
     // the equipment settings would be write-only — stored, read back by the
     // settings screen, and ignored by every loading call.
     settings: { equipment: storedEquipment() },
   };
+}
+
+/**
+ * The exercise lists loaded from a program file (core/rx-lists.mjs). They are
+ * not part of the app, so they are kept in settings, beside the logs.
+ */
+function storedPrograms() {
+  try {
+    const v = JSON.parse(setting('program_lists', '{}'));
+    return v && typeof v === 'object' ? v : {};
+  } catch { return {}; }
 }
 
 /** The saved equipment profile, normalized. Bad JSON falls back to defaults. */
@@ -151,8 +179,9 @@ const routes = {
     // check-ins are copied across (the old block keeps its own record),
     // stamped week 0 where they predate the new start.
     if (old) {
-      q.moveFfeSessions.run(b.id, old.id);
-      q.moveFfeStates.run(b.id, old.id);
+      q.moveOtherSessions.run(b.id, old.id);
+      q.moveOtherStates.run(b.id, old.id);
+      q.moveOtherCustom.run(b.id, old.id);
       for (const c of q.checkinsInBlock.all(old.id)) {
         q.copyCheckin.run(b.id, weekOf(b.start_date, c.date), c.id);
       }
@@ -451,8 +480,8 @@ const routes = {
   'POST /api/set/edit': (body) => {
     const block = requireBlock();
     const row = q.setById.get(int(body.id));
-    // Never the other program's sets: those have their own route.
-    if (!row || isFfeKey(row.exercise_key)) {
+    // Never another program's sets: those have their own routes.
+    if (!row || isOtherProgramKey(row.exercise_key)) {
       throw Object.assign(new Error('That set is not there any more.'), { status: 404 });
     }
     if (body.remove) {
@@ -534,6 +563,108 @@ const routes = {
         st.last_decision, st.last_reason, st.swapped_to,
       );
     }
+    return out.reply;
+  },
+
+  // ---- Daily Grind and Shortcut to Shred -------------------------------
+  // One set of routes for both, told apart by ?program= (or body.program).
+
+  // The plan and the lists need no block: neither is tied to a start date.
+  'GET /api/rx/plan': (_b, url) => rxPlan({ programs: storedPrograms() }, url.searchParams.get('program')),
+
+  'GET /api/rx/lists': () => ({ loaded: rxListsStatus({ programs: storedPrograms() }) }),
+
+  'POST /api/rx/lists': (body) => {
+    const lists = rxReadLists(body?.doc);
+    const all = { ...storedPrograms(), ...lists };
+    putSetting('program_lists', JSON.stringify(all));
+    return { ok: true, names: rxListNames(lists), loaded: rxListsStatus({ programs: all }) };
+  },
+
+  'GET /api/rx/day': (_b, url) => rxDay(
+    fullSnapshot(), url.searchParams.get('program'), url.searchParams.get('date') || todayISO(),
+    { week: url.searchParams.get('week'), n: url.searchParams.get('n') },
+  ),
+
+  'GET /api/rx/progress': (_b, url) => rxProgress(
+    fullSnapshot(), url.searchParams.get('program'), url.searchParams.get('date') || todayISO(),
+  ),
+
+  'POST /api/rx/set': (body) => {
+    const block = requireBlock();
+    const { reply, writes } = rxLogSet(fullSnapshot(), body);
+    const w = writes.session;
+    const log = openSession(block.id, w.date, weekOf(block.start_date, w.date) || 1, w.session_key);
+    const r = writes.set;
+    q.insertSetB.run(
+      log.id, r.exercise_key, r.set_index, r.weight, r.reps, r.reps_b, r.rpe,
+      r.pain_back, r.pain_hip, r.pain_shoulder, r.form_clean, r.kind, r.notes,
+    );
+    // A set added to a workout that was already finished: decide it again.
+    if (log.status === 'done') {
+      rxRedecide(block.id, w.session_key, w.date);
+      reply.redecided = true;
+    }
+    reply.sessionLogId = log.id;
+    return reply;
+  },
+
+  // "Can't do this": the lifts that can stand in, each with its starting weight.
+  'GET /api/rx/swaps': (_b, url) => rxSwapList(fullSnapshot(), {
+    program: url.searchParams.get('program'),
+    week: url.searchParams.get('week'),
+    n: url.searchParams.get('n'),
+    slot: url.searchParams.get('slot'),
+    date: url.searchParams.get('date') || todayISO(),
+  }),
+
+  'POST /api/rx/swap': (body) => {
+    const block = requireBlock();
+    const { reply, writes } = rxSwapAction(fullSnapshot(), body);
+    for (const id of writes.remove) q.dropCustom.run(block.id, id);
+    const a = writes.add;
+    if (a) q.addCustomNamed.run(block.id, a.session_key, a.date, a.kind, a.exercise_key, a.replaces, a.name);
+    return reply;
+  },
+
+  // Same contract as the phone: fix or remove, re-decide a finished workout.
+  'POST /api/rx/set/edit': (body) => {
+    const block = requireBlock();
+    const row = q.setById.get(int(body.id));
+    const session = row ? fullSnapshot().sessions.find((s) => s.id === row.session_log_id) : null;
+    if (!row || !session || !rxWhere(session.session_key)) {
+      throw Object.assign(new Error('That set is not there any more.'), { status: 404 });
+    }
+    if (body.remove) {
+      q.deleteSet.run(row.id);
+      const left = q.setsFor.all(row.session_log_id).filter((s) => s.exercise_key === row.exercise_key);
+      for (const [i, s] of left.entries()) q.renumberSet.run(i + 1, s.id);
+    } else {
+      q.updateSetB.run(
+        body.weight !== undefined ? num(body.weight) : row.weight,
+        body.reps !== undefined ? int(body.reps) : row.reps,
+        row.reps_b, row.id,
+      );
+    }
+    let redecided = false, reopened = false;
+    if (session.status === 'done') {
+      if (q.setsFor.all(session.id).length) {
+        rxRedecide(block.id, session.session_key, session.date);
+        redecided = true;
+      } else {
+        q.endSession.run('in_progress', null, session.id);
+        reopened = true;
+      }
+    }
+    return { ok: true, removed: !!body.remove, redecided, reopened };
+  },
+
+  'POST /api/rx/end': (body) => {
+    const block = requireBlock();
+    const out = rxEndWorkout(fullSnapshot(), body);
+    const log = q.sessionOn.get(block.id, body.date || todayISO(), out.reply.sessionKey);
+    if (log) q.endSession.run('done', null, log.id);
+    for (const st of out.writes.states) putState(block.id, st);
     return out.reply;
   },
 

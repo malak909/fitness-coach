@@ -56,6 +56,20 @@ jobs:
       - name: Check the swap list and its starting weights
         run: node selftest-swaps.mjs
 
+      - name: Check Daily Grind and Shortcut to Shred
+        run: node selftest-rx.mjs
+
+      - name: Make sure no members-only exercise lists are being published
+        run: |
+          if [ -n "$(git ls-files private)" ] || [ -e dist/private ]; then
+            echo "::error::The private folder must never be committed or built."
+            exit 1
+          fi
+          if grep -rn "Not for sharing" dist/; then
+            echo "::error::A program file was found in dist/ — not publishing."
+            exit 1
+          fi
+
       - name: Make sure no personal details are being published
         run: |
           if grep -rniE 'clay kaserne|wiesbaden|malak' dist/; then

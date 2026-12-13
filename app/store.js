@@ -56,6 +56,9 @@ export const emptyDoc = () => ({
   // Swaps, additions and removals you made to a session. See core/engine.mjs
   // sessionExercises(): the plan stays the plan, these are the changes to it.
   custom: [],
+  // Exercise lists loaded from the user's own program file (core/rx-lists.mjs).
+  // They are not part of the app, so they are kept here, with the logs.
+  programs: {},
   settings: {},
   seq: 1,
   savedAt: null,
@@ -161,6 +164,9 @@ export async function importDoc(incoming) {
   if (!incoming || typeof incoming !== 'object') throw new Error('Not a valid export file.');
   if (!('sessions' in incoming) || !('block' in incoming)) throw new Error('That file is not a Fitness Coach export.');
   const doc = { ...emptyDoc(), ...incoming };
+  // A backup made before program files existed says nothing about them:
+  // restoring it must not throw away the lists already on this device.
+  if (!('programs' in incoming) && cache?.programs) doc.programs = cache.programs;
   delete doc.exportedAt;
   delete doc.app;
   delete doc.version;

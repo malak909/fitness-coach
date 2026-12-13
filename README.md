@@ -166,10 +166,69 @@ Sunday is its rest day, so that page says so and puts the next workout one
 button away ("Do Lower A now"). Plan → "Your 8-week block" shows the dates and
 can start it over from a different day.
 
-Each program keeps its own logs, and neither can erase the other's: starting
-an 8-week block clears only that block's previous training log. The Full,
-Fast, Extended workouts, their next-time weights and the bodyweight history
-(one history, shared by both programs) stay where they are.
+Each program keeps its own logs, and none can erase another's: starting
+an 8-week block clears only that block's previous training log. The other
+programs' workouts, their next-time weights and the bodyweight history
+(one history, shared by every program) stay where they are.
+
+### Daily Grind and Shortcut to Shred
+
+Two more Jim Stoppani programs, on the same three tabs: Plan tab → Program.
+
+**Daily Grind** is five weeks of five full-body workouts a week, done as
+supersets: exercise A, straight into exercise B with no rest, then 30–60
+seconds. The exercises never change; the reps do, every workout (3–6, 8–10,
+12–15, 18–20 or 25–30), so each workout meets each rep range once. From week 2
+the last set of every exercise is a drop set on the low-rep days and a
+rest-pause on the high-rep days.
+
+**Shortcut to Shred** is six weeks of six workouts a week: a three-day split
+done twice, the first three days heavier each week (9–11, 6–8, 2–5 reps) and
+the last three lighter (12–15, 16–20, 21–30). One minute of cardio after every
+set. The last set of every exercise goes to failure, pauses for 15–20 seconds
+of running in place, goes to failure again, then drops 20–30% and goes once
+more.
+
+**The exercise lists are not in this repository.** The rules of both programs
+are in Jim Stoppani's free overview articles, and they are in the code. Which
+exercise goes on which day, in what order, for how many sets, is from the paid
+members' area, and this code and its web page are public. So those lists live
+in one file on your own device (`Stoppani programs (private).json`), and the
+app reads them from there:
+
+1. Plan tab → Program → Daily Grind (or Shortcut to Shred).
+2. **Load the program file**, and pick the file.
+
+That is once per device. The lists are then saved with your logs and travel
+with a backup. Until the file is loaded, the program shows its rules and its
+rep table, and how to load the file. The file's format is at the top of
+`core/rx-lists.mjs`; it names lifts by their ids in `core/lifts.mjs`.
+
+What the cards add is what these programs make you work out for yourself:
+
+- **The weight when the reps change.** Last week's bench was 185 for 9; today
+  is 3–6 reps. The card opens at your own weight for these reps if you have
+  one. Otherwise it is estimated from the closest reps in your last six times
+  on the lift (the Epley formula: weight × (1 + reps ÷ 30)), and the card says
+  so: "Estimated from Dec 7: 185 lb × 9, 8, 7, 6. Set 1 is the real test." Set
+  1 outside the range, and the app names the weight for the rest.
+- **The drop.** "Drop the weight 20–30%" becomes a weight: on a bar, one you
+  reach by pulling plates off where there is one (205 → pull the 25s → 155),
+  otherwise the fewest plates; the next pair down on dumbbells; a pin on a
+  stack. The card shows it in one line, and spells the steps out when the last
+  set is the next one. Bodyweight and very light moves get the pause instead,
+  as the programs say.
+- **Where you are.** A row of weeks and a row of workouts at the top. The app
+  serves the workout after the last one finished, whatever the weekday, and
+  any workout of any week can be opened.
+
+The two programs share lifts, so a bench press logged in one is history for
+the other. "Can't do this" works on every card: the list is the other lifts
+that do the same job (`core/lifts.mjs`), the same movement on other equipment
+first, with the weight carried across where there is an honest way to.
+
+Not logged: the cardio minutes, and the reps after a pause or a drop. A set is
+the weight and the reps to the first failure.
 
 ## What it does
 
@@ -305,7 +364,14 @@ calendar your running is.
 | `core/plan.mjs` | the whole block — sessions, rep ranges, run progression, tests, goals. **Edit here to change the program.** |
 | `core/library.mjs` | the rest of the gym — lifts you can swap in or add, each with its caution |
 | `core/equivalence.mjs` | what one lift is worth in another — the stand-in maths, and what it refuses to convert |
-| `core/swaps.mjs` | the "can't do this" list for both programs, and the rule for each replacement's starting weight |
+| `core/swaps.mjs` | the "can't do this" list for Full, Fast, Extended and the 8-week block, and the rule for each replacement's starting weight |
+| `core/programs.mjs` | the programs the app knows, and how each one's rows are told apart in the shared store |
+| `core/lifts.mjs` | every lift Daily Grind and Shortcut to Shred use, plus the ones that can stand in for them, grouped by the job they do |
+| `core/grind.mjs`, `core/shred.mjs` | the rules of those two programs: rep schemes, techniques, how each runs. Not their exercise lists |
+| `core/rx-lists.mjs` | why the exercise lists are not in the code, the format of the file that carries them, and the checks a loaded file must pass |
+| `core/rx-engine.mjs` | their engine: the day's cards, the weight when the reps change, finish, "can't do this" |
+| `core/rx-load.mjs` | what one of their cards says about its weight: the plate call, the drop-set weight, the last set |
+| `app/rx-view.js` | their Today, Plan and Progress |
 | `app/swap-picker.js` | that list on a card: the rows, do it later, something else |
 | `app/chart.js` | the progress line, drawn as SVG from what core/ computed |
 | `core/starting.mjs` | what to put on the bar on day one, so week 1 has a number to calibrate from |
@@ -332,12 +398,14 @@ calendar your running is.
 | `selftest-logging.mjs` | `node selftest-logging.mjs` — warm-ups stay out of the rules, previous sets, progress |
 | `selftest-equipment.mjs` | `node selftest-equipment.mjs` — 64 assertions: the gym profile changes the calls, an empty one changes nothing, and the leg press is called per side |
 | `selftest-swaps.mjs` | `node selftest-swaps.mjs` — 133 assertions: the swap list, each replacement's starting weight, the planned lift keeping its own numbers, and the 20–30% drop |
+| `selftest-rx.mjs` | `node selftest-rx.mjs` — 219 assertions on Daily Grind and Shortcut to Shred: the rules, the program file, estimates, the drop, the schedule, swaps. Run on made-up workouts (`selftest-rx-fixture.mjs`) |
+| `private/` | git-ignored: your program file and a local check of it. Never published |
 | `data/coach.db` | PC data. Git-ignored. **Testing the PC server? Point it at a throwaway file with `COACH_DB=path` — that is the only variable `db.mjs` reads, and any other name silently writes here.** |
 
 ## Can't do this: a swap for today
 
 Every bench is taken, so you press dumbbells. Logging that on the bench card would tell
-next week to load the bar to 55 lb. So every workout card, in both programs, has a
+next week to load the bar to 55 lb. So every workout card, in every program, has a
 **can't do this** button:
 
 1. Tap it and pick what you will do instead from a short list for that body part. The
