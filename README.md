@@ -316,6 +316,7 @@ calendar your running is.
 | `app/plates.js` | draws the loaded barbell from the plates core/ chose, and the plate calculator's barbell, hex bar and leg press |
 | `core/platecalc.mjs` | the plate calculator's maths — per-side plates for a weight, the closest loadable weight, lb ↔ kg |
 | `app/calc.js` | the plate calculator card on the Plan tab |
+| `app/load-line.js` | redoes a workout card's plate call when the weight is changed on the stepper |
 | `app/` | `local-api.js` runs core on-device; `net-api.js` talks to the server |
 | `app/sw.js` | service worker — what makes it work with no signal |
 | `build.mjs` | assembles `dist/` and `public/` |
@@ -323,11 +324,11 @@ calendar your running is.
 | `server.mjs`, `db.mjs` | the PC server and its SQLite adapter |
 | `selftest.mjs` | `node selftest.mjs` — rules and plate math |
 | `selftest-phone.mjs` | `node selftest-phone.mjs` — the built phone app, end to end |
-| `selftest-plates.mjs` | `node selftest-plates.mjs` — 168 assertions on plate math, the drawing and the plate calculator |
+| `selftest-plates.mjs` | `node selftest-plates.mjs` — 176 assertions on plate math, the drawing and the plate calculator |
 | `selftest-session.mjs` | `node selftest-session.mjs` — starting weights, swaps, added lifts, corrections |
 | `selftest-equivalence.mjs` | `node selftest-equivalence.mjs` — stand-in weights and the one-thread round trip |
 | `selftest-logging.mjs` | `node selftest-logging.mjs` — warm-ups stay out of the rules, previous sets, progress |
-| `selftest-equipment.mjs` | `node selftest-equipment.mjs` — 44 assertions: the gym profile changes the calls, and an empty one changes nothing |
+| `selftest-equipment.mjs` | `node selftest-equipment.mjs` — 64 assertions: the gym profile changes the calls, an empty one changes nothing, and the leg press is called per side |
 | `data/coach.db` | PC data. Git-ignored. **Testing the PC server? Point it at a throwaway file with `COACH_DB=path` — that is the only variable `db.mjs` reads, and any other name silently writes here.** |
 
 ## Plate calculator
@@ -351,6 +352,19 @@ quick reference — what do I put on it?
 | Uses 20 kg as the big kilo plate | Every kilo gym has 20s; not every one has 25s |
 | Asks how heavy the hex bar is | 45 to 65 lb and rarely marked — the one bar nobody can assume |
 
+**The leg press takes plates.** It has a peg each side, so its cards — Leg press in the
+8-week block's Lower B, and the leg press calf raises in Full, Fast, Extended workout 3 —
+say what goes on each side, the way a bar is called: *45 + 25 + 5 each side = 150 lb of
+plates*, not "Set the pin to 150". The number logged is the plates only, exactly what the
+calculator's Leg press shows, and + / − move a plate on both sides (5 lb). In the code
+that is `load: 'plate_machine', sides: 2`; a plate machine with a single horn (`sides`
+left out) is still one pile of plates.
+
+**A card's plate line follows its stepper.** Tap + on any workout card and the line is
+worked out again for the weight now set (`app/load-line.js`, same `loadBreakdown` the
+plan uses). It used to go on describing the old weight in the 8-week block, and drop to
+a bare number in Full, Fast, Extended.
+
 The gym profile behind the loading calls is still there (`core/equipment.mjs`): a 45 lb
 bar, plates from 45 down to 2.5, dumbbells to 100, pin stacks in 5s. It is simply not a
 form any more. The hex bar's weight chosen in the calculator is saved into it, so the
@@ -362,7 +376,8 @@ and travels with an export. `selftest-equipment.mjs` pins the defaults.
 - [ ] Exact profile wording into the prompt
 - [ ] Back / hip / shoulder details — which side, what movements hurt
 - [ ] Gym equipment list — the settings card is gone; the app assumes a standard gym and
-      asks only for the hex bar's weight. Next for the plate calculator: the machines
+      asks only for the hex bar's weight. Known so far: the leg press is plate-loaded.
+      The pin machines are not in the plate calculator
 - [ ] Book PT with a new provider and fold their exercises into Wednesday
 
 ## Not medical advice

@@ -19,6 +19,11 @@ import { loadBreakdown } from './progression.mjs';
 import { snapWeight, stepFor } from './equipment.mjs';
 import { equipOf, todayISO } from './engine.mjs';
 
+// What the loading code needs to know about a pairing: both moves share one
+// implement and one weight. `sides` marks a plate machine with a peg each
+// side (the leg press), whose plates are called per side.
+const exOf = (key, p) => ({ key, load: p.load, sides: p.sides });
+
 const SESSION_PREFIX = 'ffe_w';
 export const ffeSessionKey = (n) => `${SESSION_PREFIX}${n}`;
 
@@ -77,7 +82,7 @@ export function ffeDay(snap, dateISO = todayISO(), pick = null) {
     // history yet means no number: the program's own instruction — pick what
     // fails at 12-15 — beats any guess of ours.
     const weight = logged.length ? logged[logged.length - 1].weight : (st?.working_weight ?? null);
-    const ex = { key, load: p.load };
+    const ex = exOf(key, p);
     // No history yet: say the program's own instruction, not the block's
     // RPE language — this program has no RPE anywhere in it.
     const breakdown = weight == null && p.load !== 'bw'
@@ -94,6 +99,9 @@ export function ffeDay(snap, dateISO = todayISO(), pick = null) {
       aName: p.a.name,
       bName: p.b.name,
       load: p.load,
+      // With `load`, enough for the screen to redo the plate call when the
+      // weight is changed on the stepper.
+      sides: p.sides ?? null,
       caution: p.caution ?? null,
       why: p.why ?? null,
       weight,
@@ -170,7 +178,7 @@ export function ffeLogSet(snap, input) {
   };
 
   const pain = worstPain(row);
-  const ex = { key: input.pairKey, load: p.load };
+  const ex = exOf(input.pairKey, p);
   const setsSoFar = existing.length + 1;
   let reply;
   let stop = false;
@@ -242,7 +250,7 @@ export function ffeEndWorkout(snap, { date = todayISO(), workout } = {}) {
     const key = pairKey(n, p.muscle);
     const sets = (log.sets ?? []).filter((s) => s.exercise_key === key);
     if (!sets.length) continue;
-    const ex = { key, load: p.load };
+    const ex = exOf(key, p);
     const last = sets[sets.length - 1];
     const weight = last.weight;
     const maxPain = Math.max(...sets.map(worstPain));

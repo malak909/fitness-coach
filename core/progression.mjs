@@ -4,7 +4,7 @@
 import { startingWeight } from './starting.mjs';
 import { ALL_EXERCISES, setsForWeek, BLOCK_WEEKS } from './plan.mjs';
 import {
-  DEFAULT_EQUIPMENT, barWeightFor, loadKindFor, overrideFor, platesFrom, snapWeight, stepFor,
+  DEFAULT_EQUIPMENT, barWeightFor, loadKindFor, overrideFor, plateSidesFor, platesFrom, snapWeight, stepFor,
 } from './equipment.mjs';
 
 export const PLATES = [45, 35, 25, 10, 5, 2.5];
@@ -275,6 +275,20 @@ export function loadBreakdown(exercise, weight, opts = {}) {
       // Plate-loaded, so the number tracked is what you hang on it, not a total
       // resistance. The carriage weighs something we cannot know, which is
       // exactly why this is a separate kind from a barbell.
+      if (plateSidesFor(exercise, opts.equipment ? equip : null) === 2) {
+        // A peg each side (a leg press): called the way a bar is, per side,
+        // because that is how the plates go on. Same greedy rule as the bar
+        // and as the plate calculator, so all three name the same plates.
+        const { plates, achieved } = platesFrom(weight / 2, plateSet);
+        const total = achieved * 2;
+        const each = plates.map(fmt).join(' + ');
+        return {
+          kind: 'plate_machine', sides: 2, weight, total, bar: null, perSide: plates,
+          exact: Math.abs(total - weight) <= 0.01,
+          plain: plates.length ? `${each} each side = ${fmt(total)} lb of plates` : 'No plates on it yet',
+          text: plates.length ? `${fmt(total)} in plates -> each side: ${each}` : 'no plates yet',
+        };
+      }
       const { plates, achieved } = platesFrom(weight, plateSet);
       const list = plates.length ? plates.map(fmt).join(' + ') : 'nothing yet';
       return {
@@ -386,6 +400,10 @@ export function prescribe(exercise, state, week, { bodyweight, equipment } = {})
     // so the UI can say so instead of presenting a guess as a prescription.
     suggested,
     load: exercise.load,
+    // With `key` and `load`, enough for the screen to redo the plate call
+    // when the weight is changed on the stepper (same function, same answer).
+    barWeight: exercise.barWeight ?? null,
+    sides: exercise.sides ?? null,
     // JSON-serializable, so the PC app gets the same drawable breakdown over HTTP
     // as the phone app gets in-process. The UI never recomputes plate math.
     breakdown: loadBreakdown(exercise, weight, { equipment }),

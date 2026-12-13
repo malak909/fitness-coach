@@ -457,3 +457,36 @@ console.log(process.exitCode ? '\nFAILURES above (any-day).' : 'Any-workout, any
   ok('numbers typed in still win', b.start_weight === 205 && b.start_waist === 37);
 }
 console.log(process.exitCode ? '\nFAILURES above (starting numbers).' : 'Starting-number checks passed too.');
+
+// ------------------------------------------- the leg press takes plates
+// Tony's leg press is plate-loaded with a peg each side. Its cards say what
+// goes on each side, like a bar, instead of "Set the pin to ...", and they
+// carry what the screen needs to redo that call when the weight is changed.
+{
+  await api('/api/import', { doc: { block: null, sessions: [], checkins: [] } }, 'POST');
+  await api('/api/block', { startDate: '2027-07-05' }, 'POST');          // a Monday
+  const day = await api('/api/day?date=2027-07-08&session=lowerB');
+  const lp = day.exercises.find((e) => e.key === 'leg_press');
+  ok('the 8-week Leg press card names plates per side', lp.breakdown.plain === '45 + 25 + 5 each side = 150 lb of plates', lp.breakdown.plain);
+  ok('it is not a pin call any more', !/pin/i.test(lp.breakdown.plain + lp.call));
+  ok('its stepper moves a plate on both sides', lp.step === 5, String(lp.step));
+  ok('the card can redo the call itself', lp.load === 'plate_machine' && lp.sides === 2);
+  const dl = day.exercises.find((e) => e.key === 'trap_bar_dl');
+  ok('a bar lift carries its bar weight for the same reason', dl.load === 'bar' && dl.barWeight === 45 && dl.sides == null);
+
+  const set = await api('/api/set', { date: '2027-07-08', sessionKey: 'lowerB', exerciseKey: 'leg_press', weight: 160, reps: 12 }, 'POST');
+  ok('logging a leg press set still works', set.sessionLogId != null);
+  const again = (await api('/api/day?date=2027-07-08&session=lowerB')).exercises.find((e) => e.key === 'leg_press');
+  ok('and the set is on the card', again.logged.length === 1 && again.logged[0].weight === 160);
+
+  // Full, Fast, Extended: the calf raises done on the leg press.
+  const D = '2027-07-09';
+  let calves = (await api(`/api/ffe/day?date=${D}&workout=3`)).pairs.find((p) => /Leg press calf raise/.test(p.aName));
+  ok('FFE has its leg press pairing', !!calves && calves.load === 'plate_machine' && calves.sides === 2, calves?.key);
+  ok('with no history it still asks for a weight that fails at 12-15', /12–15/.test(calves.breakdown.plain));
+  await api('/api/ffe/set', { date: D, workout: 3, pairKey: calves.key, weight: 180, aReps: 14, bReps: 8 }, 'POST');
+  calves = (await api(`/api/ffe/day?date=${D}&workout=3`)).pairs.find((p) => p.key === calves.key);
+  ok('then it names the plates per side', calves.breakdown.plain === '45 + 45 each side = 180 lb of plates', calves.breakdown.plain);
+  ok('and steps a plate on both sides', calves.step === 5, String(calves.step));
+}
+console.log(process.exitCode ? '\nFAILURES above (leg press).' : 'Leg press checks passed too.');

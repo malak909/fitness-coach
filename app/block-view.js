@@ -20,8 +20,9 @@
 // pain, which is asked for on Today the morning after a run.
 
 import { stepperRow, feltPanel, warmupCard, weighInCard } from './ffe-view.js';
+import { liveBreakdown } from './load-line.js';
 
-let C = null; // { el, api, toast, render, collapsible, setTopbar, dayQuery }
+let C = null; // { el, api, toast, render, collapsible, setTopbar, dayQuery, equipment }
 export function mountBlock(ctx) { C = ctx; }
 
 const draft = new Map();
@@ -313,10 +314,12 @@ function exerciseCard(day, ex, i) {
     `${ex.sets} sets × ${ex.repTarget}${unitSuffix(ex)}${ex.perSide ? ' per side' : ''} · rest ${ex.rest}` }));
   if (ex.notes) card.append(el('div', { class: 'small muted', text: ex.notes }));
 
-  // What to put on the bar, in gym-floor words.
+  // What to put on the bar, in gym-floor words — for the weight on the
+  // stepper, not only the one the plan opened with (see load-line.js).
+  const bd = d.weight === ex.weight ? ex.breakdown : liveBreakdown(ex, d.weight, C.equipment?.());
   card.append(el('div', {
     style: 'margin:8px 0 2px;font-size:15px;font-weight:700;color:var(--accent)',
-    text: ex.breakdown?.plain ?? (ex.weight != null ? `${fmt(ex.weight)} lb` : 'Pick a weight that feels like RPE 7'),
+    text: bd?.plain ?? (d.weight != null ? `${fmt(d.weight)} lb` : 'Pick a weight that feels like RPE 7'),
   }));
   if (ex.suggested) {
     card.append(el('div', { class: 'small muted', text: 'Suggested start — adjust it until it feels like RPE 7.' }));

@@ -102,6 +102,7 @@ export function normalizeEquipment(raw) {
       if (v.step !== undefined) o.step = num(v.step, undefined);
       if (v.barWeight !== undefined) o.barWeight = num(v.barWeight, undefined);
       if (typeof v.bar === 'string' && BAR_KINDS.has(v.bar)) o.bar = v.bar;
+      if (Number(v.sides) === 1 || Number(v.sides) === 2) o.sides = Number(v.sides);
       if (Object.keys(o).length) perExercise[key] = o;
     }
   }
@@ -125,6 +126,19 @@ export function overrideFor(exercise, equip) {
 /** What this exercise is loaded with, after any override. */
 export function loadKindFor(exercise, equip) {
   return overrideFor(exercise, equip).load ?? exercise?.load ?? 'plain';
+}
+
+/**
+ * How many pegs a plate-loaded machine's plates are split across.
+ *
+ * A leg press has a peg each side, so its plates go on in pairs — the call is
+ * "45 + 25 each side", the smallest change is a plate on BOTH sides, and an
+ * odd total cannot be made. A machine with one horn takes its plates one at a
+ * time, which is what every plate-loaded machine was assumed to be before.
+ */
+export function plateSidesFor(exercise, equip) {
+  const sides = overrideFor(exercise, equip).sides ?? exercise?.sides;
+  return sides === 2 ? 2 : 1;
 }
 
 /**
@@ -195,9 +209,11 @@ export function snapWeight(exercise, weight, equip = DEFAULT_EQUIPMENT) {
     }
     case 'plate_machine': {
       // A plate-loaded machine has a starting resistance we cannot know, so the
-      // number tracked is the plates hung on it. Round to what the tree holds.
-      const { achieved } = platesFrom(weight, equip.plates ?? DEFAULT_EQUIPMENT.plates);
-      return achieved;
+      // number tracked is the plates hung on it. Round to what the tree holds —
+      // per side, where the machine has a peg each side.
+      const sides = plateSidesFor(exercise, equip);
+      const { achieved } = platesFrom(weight / sides, equip.plates ?? DEFAULT_EQUIPMENT.plates);
+      return achieved * sides;
     }
     case 'db': {
       const r = equip.dumbbells ?? DEFAULT_EQUIPMENT.dumbbells;
@@ -239,7 +255,8 @@ export function stepFor(exercise, equip = DEFAULT_EQUIPMENT) {
     case 'landmine': {
       const plates = equip.plates ?? DEFAULT_EQUIPMENT.plates;
       const smallest = plates.length ? Math.min(...plates) : 2.5;
-      return kind === 'bar' ? smallest * 2 : smallest;
+      const paired = kind === 'bar' || (kind === 'plate_machine' && plateSidesFor(exercise, equip) === 2);
+      return paired ? smallest * 2 : smallest;
     }
     case 'db':
       return equip.dumbbells?.step ?? DEFAULT_EQUIPMENT.dumbbells.step;

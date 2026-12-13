@@ -2,7 +2,7 @@
 // empty profile still behave exactly as the app did before it existed?
 
 import {
-  DEFAULT_EQUIPMENT, normalizeEquipment, barWeightFor, snapWeight, stepFor, platesFrom, isUnavailable,
+  DEFAULT_EQUIPMENT, normalizeEquipment, barWeightFor, snapWeight, stepFor, platesFrom, isUnavailable, plateSidesFor,
 } from './core/equipment.mjs';
 import { loadBreakdown, loadingCall, decide, increment } from './core/progression.mjs';
 import { ALL_EXERCISES } from './core/plan.mjs';
@@ -89,6 +89,45 @@ const plateLoaded = normalizeEquipment({ perExercise: { leg_curl: { load: 'plate
 const pl = loadBreakdown(curl, 70, { equipment: plateLoaded });
 eq('plate-loaded names the plates', pl.plain, 'Load 45 + 25 = 70 lb of plates');
 eq('plate-loaded is not a pin', pl.kind, 'plate_machine');
+
+// ------------------------------------- a plate machine with a peg each side
+// The leg press: its plates go on in pairs, so it is called per side, like a
+// bar — not as a pin, and not as one pile of plates.
+{
+  const lp = ALL_EXERCISES.leg_press;
+  eq('the leg press is plate-loaded, a peg each side', [lp.load, lp.sides, plateSidesFor(lp, d)], ['plate_machine', 2, 2]);
+  const b = loadBreakdown(lp, 150, { equipment: d });
+  eq('leg press 150 is called per side', b.plain, '45 + 25 + 5 each side = 150 lb of plates');
+  eq('and is drawn per side', [b.kind, b.sides, b.perSide, b.total, b.exact], ['plate_machine', 2, [45, 25, 5], 150, true]);
+  eq('the terse call says the same', loadingCall(lp, 150), '150 in plates -> each side: 45 + 25 + 5');
+  eq('leg press 270 is three 45s a side', loadBreakdown(lp, 270, { equipment: d }).plain, '45 + 45 + 45 each side = 270 lb of plates');
+  eq('an empty sled says so', loadBreakdown(lp, 0, { equipment: d }).plain, 'No plates on it yet');
+  eq('no profile behaves the same', loadBreakdown(lp, 150).plain, '45 + 25 + 5 each side = 150 lb of plates');
+  eq('the smallest change is a plate on BOTH sides', stepFor(lp, d), 5);
+  eq('GO UP on the leg press is a real jump', increment(lp, d), 5);
+  eq('an odd total snaps down to a pair', snapWeight(lp, 152, d), 150);
+  eq('a loadable weight is left alone', snapWeight(lp, 155, d), 155);
+  const odd = loadBreakdown(lp, 152, { equipment: d });
+  eq('an odd logged weight shows what is on it, flagged', [odd.total, odd.exact], [150, false]);
+  const no25 = normalizeEquipment({ plates: [45, 25, 10] });
+  eq('a tree with no small plates: 10 a side is the step', stepFor(lp, no25), 20);
+  eq('and 150 comes down to 140', snapWeight(lp, 150, no25), 140);
+
+  // One horn is still one pile — the old behaviour, and still the default
+  // for a machine merely switched to plates.
+  eq('one horn: plates are not split', plateSidesFor(curl, plateLoaded), 1);
+  eq('one horn: the step is one plate', stepFor(curl, plateLoaded), 2.5);
+  const twoSided = normalizeEquipment({ perExercise: { leg_curl: { load: 'plate_machine', sides: 2 } } });
+  eq('a profile can say a machine has two pegs', loadBreakdown(curl, 70, { equipment: twoSided }).plain, '35 each side = 70 lb of plates');
+  eq('and one peg, for a lift the plan thinks has two',
+    loadBreakdown(lp, 70, { equipment: normalizeEquipment({ perExercise: { leg_press: { sides: 1 } } }) }).plain,
+    'Load 45 + 25 = 70 lb of plates');
+  eq('a pin leg press can still be said in the profile',
+    loadBreakdown(lp, 150, { equipment: normalizeEquipment({ perExercise: { leg_press: { load: 'machine' } } }) }).plain,
+    'Set the pin to 150');
+  eq('junk sides are ignored', normalizeEquipment({ perExercise: { leg_curl: { load: 'plate_machine', sides: 7 } } }).perExercise.leg_curl,
+    { load: 'plate_machine' });
+}
 
 // ------------------------------------------------- the rules stay achievable
 const allTop = {

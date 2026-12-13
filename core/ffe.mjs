@@ -92,7 +92,8 @@ export const FFE_WORKOUTS = [
       P('Legs', 'Cable step-up', 'Cable squat on box', 'machine'),
       P('Shoulders', 'Dumbbell upright row', 'Dumbbell standing shoulder press', 'db'),
       P('Traps', 'Straight-arm pushdown', 'Cable shrug', 'machine'),
-      P('Calves', 'Leg press calf raise, toes turned out', 'Leg press calf raise, toes straight', 'machine'),
+      // On the leg press, which takes plates on a peg each side.
+      P('Calves', 'Leg press calf raise, toes turned out', 'Leg press calf raise, toes straight', 'plate_machine', { sides: 2 }),
       P('Triceps', 'Rope triceps pressdown', 'Rope overhead triceps extension', 'machine'),
       P('Biceps', 'Cable concentration curl', 'Behind-back cable curl', 'machine'),
       P('Forearms', 'Barbell behind-back wrist curl', 'Barbell wrist curl', 'bar'),

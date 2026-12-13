@@ -1750,6 +1750,8 @@ async function boot() {
   }
 }
 
-mountFfe({ el, api, toast, render, collapsible, setTopbar });
-mountBlock({ el, api, toast, render, collapsible, setTopbar, dayQuery });
+// `equipment` lets a card redo its plate call when the weight is changed.
+const equipment = () => state.equip;
+mountFfe({ el, api, toast, render, collapsible, setTopbar, equipment });
+mountBlock({ el, api, toast, render, collapsible, setTopbar, dayQuery, equipment });
 boot();

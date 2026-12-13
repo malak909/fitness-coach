@@ -161,7 +161,10 @@ export const SESSIONS = {
         key: 'leg_press',
         name: 'Leg press',
         sets: 3, repLow: 10, repHigh: 12,
-        load: 'machine', unit: 'reps', region: 'lower',
+        // Plate-loaded, a peg each side (Tony's gym, 13 Dec 2026): the call
+        // names the plates per side instead of a pin. The number logged is
+        // the plates only — the sled's own weight is not in it.
+        load: 'plate_machine', sides: 2, unit: 'reps', region: 'lower',
         notes: "Don't let the hips curl off the pad",
       },
       {

@@ -149,6 +149,11 @@ eq('no glyph for a barbell', loadGlyph('bar'), '');
   const lp = plateCalc({ implement: 'legpress', weight: 450 });
   eq('leg press 450: five 45s a side', side({ implement: 'legpress', weight: 450 }), '5x45');
   eq('leg press counts plates only', [lp.bar, lp.total, lp.belowBar], [null, 450, false]);
+  // The Leg press workout card and the calculator name the same plates.
+  for (const w of [0, 90, 150, 155, 200, 270, 360, 450]) {
+    eq(`leg press ${w}: the card matches the calculator`,
+      loadBreakdown(ALL_EXERCISES.leg_press, w).perSide, plateCalc({ implement: 'legpress', weight: w }).perSide);
+  }
   eq('the calculator opens on the mock-up weights', START_LB, { barbell: 225, hex: 225, legpress: 450 });
 
   // Same plates as a workout card names for the same weight.

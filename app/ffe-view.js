@@ -9,6 +9,8 @@
 // A set here is an EXTENDED set: reps on the first exercise, then reps on the
 // easier drop move at the same weight. Two numbers, one row.
 
+import { liveBreakdown } from './load-line.js';
+
 let C = null; // { el, api, toast, render, collapsible, setTopbar }
 export function mountFfe(ctx) { C = ctx; }
 
@@ -252,10 +254,12 @@ function pairCard(day, pair) {
   }
   if (pair.caution) card.append(el('div', { class: 'small warn-text', style: 'margin-top:3px', text: pair.caution }));
 
-  // What to put on the bar, in gym-floor words. This is the whole point.
+  // What to put on the bar, in gym-floor words. This is the whole point — so
+  // it follows the stepper instead of going blank when the weight is changed
+  // (see load-line.js).
   const bd = d.weight === pair.weight
     ? pair.breakdown
-    : null; // weight was adjusted in the UI; the sentence below still shows the number
+    : liveBreakdown(pair, d.weight, C.equipment?.());
   card.append(el('div', {
     style: 'margin:8px 0 2px;font-size:15px;font-weight:700;color:var(--accent)',
     text: bd ? bd.plain : (d.weight != null ? `${fmt(d.weight)} lb` : 'Pick a weight that fails at 12–15 reps'),
