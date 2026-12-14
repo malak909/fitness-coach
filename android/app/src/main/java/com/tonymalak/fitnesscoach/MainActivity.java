@@ -2,6 +2,7 @@ package com.tonymalak.fitnesscoach;
 
 import android.annotation.SuppressLint;
 import android.content.ContentValues;
+import android.content.Intent;
 import androidx.core.content.ContextCompat;
 import android.net.Uri;
 import android.os.Bundle;
@@ -213,6 +214,28 @@ public class MainActivity extends ComponentActivity {
                 String why = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
                 toast(getString(R.string.save_failed, why));
             }
+        }
+
+        /**
+         * "Send to coach": hands text to the phone's share sheet, so it can go
+         * to the Claude app, a message, an email, or anywhere else that takes
+         * text. The page builds the text; nothing is sent until an app is
+         * picked there.
+         */
+        @JavascriptInterface
+        public void shareText(String subject, String text) {
+            runOnUiThread(() -> {
+                try {
+                    Intent send = new Intent(Intent.ACTION_SEND);
+                    send.setType("text/plain");
+                    send.putExtra(Intent.EXTRA_SUBJECT, subject == null ? "" : subject);
+                    send.putExtra(Intent.EXTRA_TEXT, text == null ? "" : text);
+                    startActivity(Intent.createChooser(send, "Send to your coach"));
+                } catch (Exception e) {
+                    String why = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                    Toast.makeText(MainActivity.this, "Could not open the share list: " + why, Toast.LENGTH_LONG).show();
+                }
+            });
         }
 
         /** Keeps a page-supplied name from escaping the Downloads folder. */

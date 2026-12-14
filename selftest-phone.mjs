@@ -650,6 +650,12 @@ console.log(process.exitCode ? '\nFAILURES above (can\'t do this).' : 'Swap chec
   ok('do it later moves the card to the end',
     (await api(`/api/rx/day?program=shred&date=${S}&week=1&n=1`)).slots.at(-1).key === 'lift_dips');
 
+  // The weekly review reads the same log, every program at once.
+  const wk = await api('/api/weekly?program=grind&date=2027-09-14');
+  ok('the weekly review covers the last seven days', wk.label === 'Sep 8 – Sep 14' && wk.empty === false && wk.program.name === 'Daily Grind', wk.label);
+  ok('with the workouts of both programs in it', wk.log.some((e) => /^Shortcut to Shred · Week 1 · Day 1$/.test(e.title)), wk.log.map((e) => e.title).join(' | '));
+  ok('and something to do', wk.suggestions.length >= 1 && typeof wk.headline === 'string', wk.headline);
+
   const pr = await api('/api/rx/progress?program=grind&date=2027-09-14');
   ok('progress says where the program stands', pr.doneCount === 1 && pr.total === 25 && pr.nextLabel === 'Week 1 · Workout 2');
   ok('and what was done last on a lift', pr.sections[0].lifts[0].last?.includes('185 lb'), pr.sections[0].lifts[0].last);

@@ -10,6 +10,7 @@ import { mountBlock, viewBlockToday, viewBlockProgress, resetBlockView, SHORT as
 import { mountRx, viewRxToday, viewRxPlan, viewRxProgress } from './rx-view.js';
 import { PROGRAMS, isKnownProgram, isRxId } from './core/programs.mjs';
 import { plateCalcCard } from './calc.js';
+import { mountReview, reviewCard } from './review-view.js';
 import { BUILD } from './build-info.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -130,6 +131,11 @@ async function render(force) {
           ? { today: viewFfeToday, plan: viewFfePlanTab, progress: viewFfeProgress }
           : { today: viewBlockToday, plan: viewBlockPlanTab, progress: viewBlockProgress };
       const node = await (views[state.tab] ?? views.today)();
+      // The weekly review leads the Progress tab in every program. It is an
+      // extra: if it cannot be built, the rest of the tab still shows.
+      if (state.tab === 'progress') {
+        try { node.prepend(await reviewCard()); } catch { /* the tab without it */ }
+      }
       view.innerHTML = '';
       view.append(node);
       window.scrollTo(0, y);
@@ -1782,4 +1788,5 @@ const equipment = () => state.equip;
 mountFfe({ el, api, toast, render, collapsible, setTopbar, equipment });
 mountBlock({ el, api, toast, render, collapsible, setTopbar, dayQuery, equipment });
 mountRx({ el, api, toast, render, collapsible, setTopbar, equipment });
+mountReview({ el, api, toast, render, program: () => state.program });
 boot();

@@ -388,10 +388,41 @@ calendar your running is.
 | `selftest-equipment.mjs` | `node selftest-equipment.mjs` — 64 assertions: the gym profile changes the calls, an empty one changes nothing, and the leg press is called per side |
 | `selftest-swaps.mjs` | `node selftest-swaps.mjs` — 133 assertions: the swap list, each replacement's starting weight, the planned lift keeping its own numbers, and the 20–30% drop |
 | `selftest-rx.mjs` | `node selftest-rx.mjs` — 208 assertions on the Daily Grind and Shortcut to Shred engine: the rules, estimates, the drop, the schedule, swaps. Run on made-up workouts (`selftest-rx-fixture.mjs`), so they do not change when a workout does |
+| `selftest-review.mjs` | `node selftest-review.mjs` — 66 assertions on the weekly review, the text for a coach, and the weight a card opens with after an unfinished workout |
+| `core/review.mjs`, `app/review-view.js` | the weekly review on the Progress tab and the Send to coach text |
 | `selftest-history.mjs` | `node selftest-history.mjs` — 34 assertions on the Last time box (what was logged on a lift before today, in every program) and on the swap list's wording when there is nothing to convert yet |
 | `core/history.mjs`, `app/history.js` | the Last time box on every exercise card: the date, how long ago, and each set as it was logged, with the few times before that one tap away |
 | `selftest-lists.mjs` | `node selftest-lists.mjs` — 201 assertions on the two programs' real workouts (`core/rx-builtin.mjs`) and the engine run on them |
 | `data/coach.db` | PC data. Git-ignored. **Testing the PC server? Point it at a throwaway file with `COACH_DB=path` — that is the only variable `db.mjs` reads, and any other name silently writes here.** |
+
+## The weekly review, and Send to coach
+
+The cards already say what weight to use next time. The **Weekly review** at the top of
+the Progress tab, in every program, is the bigger picture: the last seven days, read by
+fixed rules on the phone, with no internet.
+
+- **What to do**, first: pain (4–5 lighten or change, 6+ stop), a workout left
+  unfinished, lifts that have stalled, too few workouts, a card skipped twice.
+- Then the evidence, folded away: what went up, stayed the same, went down, stalled
+  (flat three workouts running), was a first time, or was skipped.
+- A workout that was started and never finished gets a **Finish** button, which runs
+  the same finish as the Today screen so next time's weights are set from it.
+
+Two workouts on a lift are compared by their best set, as an estimated one-rep max. One
+rep short is "about the same"; down takes two reps or ten pounds; up is five pounds or
+one more rep. A set of 5 is never judged against a set of 28: that is "not compared".
+
+**Send to coach** hands the same week to someone who can think about it. It builds plain
+text (what the rules noticed, then the log, set by set, and your question if you typed
+one) and opens the phone's share list, so it can go to the Claude app or anywhere else
+that takes text. In a browser without a share list it is copied instead. **See what
+gets sent** shows the exact text. Nothing leaves the phone until you tap Send or Copy,
+and the text carries no name or account. The code is `core/review.mjs` and
+`app/review-view.js`; the Android side is `shareText` in `MainActivity.java`.
+
+**A workout that was never finished** used to leave the next Full, Fast, Extended card
+with no weight, because the rules only run on finish. The card now opens at the weight
+that workout ended on, and says the app has not judged it.
 
 ## Last time, on every card
 

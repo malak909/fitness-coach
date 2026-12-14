@@ -140,6 +140,21 @@ export function ffeDay(snap, dateISO = todayISO(), pick = null) {
     // history yet means no number: the program's own instruction — pick what
     // fails at 12-15 — beats any guess of ours.
     let weight = logged.length ? logged[logged.length - 1].weight : (st?.working_weight ?? null);
+    // The "Last time" box: what was logged on this pair before today.
+    // "Something else" is a different exercise every time, so it has none.
+    const history = sl.other ? [] : liftHistory(snap, key, dateISO);
+    // The last workout with this pair was never finished, so the rules never
+    // ran on it and the weight above is from before it, or missing. The weight
+    // that workout ended on is the better offer, and the card says why.
+    let weightNote = null;
+    const lastOut = history[0];
+    if (!logged.length && lastOut && !lastOut.finished) {
+      const ended = [...lastOut.sets].reverse().find((x) => x.weight != null)?.weight ?? null;
+      if (ended != null) {
+        weight = ended;
+        weightNote = `The weight you ended on ${lastOut.when}. That workout was not finished, so the app has not judged it.`;
+      }
+    }
 
     // A replacement says where its weight came from. One that has never been
     // lifted opens at the planned pair's weight carried across, where there is
@@ -190,9 +205,8 @@ export function ffeDay(snap, dateISO = todayISO(), pick = null) {
       lastDecision: st?.last_decision ?? null,
       lastReason: st?.last_reason ?? null,
       logged,
-      // The "Last time" box: what was logged on this pair before today.
-      // "Something else" is a different exercise every time, so it has none.
-      history: sl.other ? [] : liftHistory(snap, key, dateISO),
+      history,
+      weightNote,
       setsTarget: FFE_RULES.extendedSets,
       setsRemaining: Math.max(0, FFE_RULES.extendedSets - logged.length),
       thirdOptional: FFE_RULES.optionalThird,

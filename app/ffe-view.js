@@ -310,6 +310,8 @@ function pairCard(day, pair) {
   }));
   // A replacement says where its weight came from.
   if (pair.swap?.note) card.append(el('div', { class: 'small muted', text: pair.swap.note }));
+  // So does a weight carried over from a workout that was never finished.
+  if (pair.weightNote && d.weight === pair.weight) card.append(el('div', { class: 'small muted', text: pair.weightNote }));
   // What was logged on this pair last time, where the sets are entered.
   if (!pair.swap?.other) card.append(historyBox(C, pair.history, d, redraw));
 

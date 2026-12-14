@@ -22,6 +22,7 @@ import { isOtherProgramKey } from './core/programs.mjs';
 import {
   rxDay, rxLogSet, rxEndWorkout, rxSwapList, rxSwapAction, rxPlan, rxProgress, rxWhere,
 } from './core/rx-engine.mjs';
+import { sevenDayReview } from './core/review.mjs';
 import {
   weeklyReview, scoreGoals, runGate, blockReview, attendance, liftsForWeek, exerciseProgress,
 } from './core/analysis.mjs';
@@ -561,6 +562,12 @@ const routes = {
   'GET /api/rx/day': (_b, url) => rxDay(
     fullSnapshot(), url.searchParams.get('program'), url.searchParams.get('date') || todayISO(),
     { week: url.searchParams.get('week'), n: url.searchParams.get('n') },
+  ),
+
+  // The weekly review: the last seven days, every program, read by fixed
+  // rules (core/review.mjs). Also what "Send to coach" is built from.
+  'GET /api/weekly': (_b, url) => sevenDayReview(
+    fullSnapshot(), url.searchParams.get('date') || todayISO(), url.searchParams.get('program') || 'ffe',
   ),
 
   'GET /api/rx/progress': (_b, url) => rxProgress(

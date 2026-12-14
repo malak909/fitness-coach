@@ -62,8 +62,9 @@ export function historyLine(sets) {
  * The last `limit` times `key` was trained before `today`, newest first.
  * Working sets only: warm-ups are not what you are trying to beat.
  *
- * Each: { date, when, ago, line, paired, sets: [{ weight, reps, repsB }] }
+ * Each: { date, when, ago, line, paired, finished, sets: [{ weight, reps, repsB }] }
  * `paired` says the reps are two numbers a set (first move + second move).
+ * `finished` says that workout was ended, so its rules ran and set a weight.
  */
 export function liftHistory(snap, key, today, limit = 4) {
   const hits = [];
@@ -83,6 +84,7 @@ export function liftHistory(snap, key, today, limit = 4) {
       ago: agoLine(s.date, today),
       line: historyLine(sets),
       paired: sets.some((x) => x.repsB != null),
+      finished: s.status === 'done',
       sets,
     };
   });

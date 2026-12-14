@@ -400,6 +400,36 @@ button.weight-num:active { color: var(--accent); }
   border: 0; background: transparent; color: var(--accent); font: inherit; font-size: 13px; cursor: pointer;
 }
 
+/* ---- the weekly review (Progress tab) ---- */
+.rev-head { margin: 8px 0 0; font-size: 15.5px; font-weight: 700; line-height: 1.35; }
+.rev-do {
+  margin: 10px 0 0; padding: 9px 11px; border-radius: 0 8px 8px 0;
+  border-left: 3px solid var(--accent); background: var(--panel-2);
+}
+.rev-line { font-size: 14.5px; line-height: 1.4; margin-top: 6px; padding-top: 6px; }
+.rev-line + .rev-line { border-top: 1px dashed var(--line); }
+.rev-fold { border-top: 1px solid var(--line); }
+.rev-fold > summary {
+  cursor: pointer; padding: 11px 2px; min-height: var(--tap);
+  font-size: 14.5px; font-weight: 600; display: flex; align-items: center; list-style: none;
+}
+.rev-fold > summary::-webkit-details-marker { display: none; }
+.rev-fold > summary::after { content: '▾'; margin-left: auto; color: var(--muted); }
+.rev-fold[open] > summary::after { content: '▴'; }
+.rev-item { padding: 6px 2px 8px; }
+.rev-item + .rev-item { border-top: 1px dashed var(--line); }
+.rev-send { margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--line); }
+.rev-send .rev-fold { margin-top: 8px; }
+.rev-ask {
+  width: 100%; box-sizing: border-box; padding: 9px 10px; border-radius: 8px; resize: vertical;
+  border: 1px solid var(--line); background: var(--panel-2); color: var(--text); font: inherit; font-size: 15px;
+}
+.rev-pre {
+  margin: 0 0 8px; padding: 9px 10px; border-radius: 8px; max-height: 300px; overflow: auto;
+  background: var(--panel-2); border: 1px solid var(--line);
+  font: 12px/1.45 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-word;
+}
+
 /* ---- a program's rep scheme, as its own table (Plan tab) ---- */
 .scheme { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
 .scheme th, .scheme td { padding: 6px 3px; text-align: center; border-bottom: 1px solid var(--line); white-space: nowrap; }

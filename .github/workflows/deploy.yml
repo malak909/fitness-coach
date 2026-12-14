@@ -65,6 +65,9 @@ jobs:
       - name: Check the Last time box on every program's cards
         run: node selftest-history.mjs
 
+      - name: Check the weekly review and the text for a coach
+        run: node selftest-review.mjs
+
       - name: Make sure no personal details are being published
         run: |
           if grep -rniE 'clay kaserne|wiesbaden|malak' dist/; then
