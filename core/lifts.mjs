@@ -291,7 +291,7 @@ const CATALOG = [
     lift('smith_standing_calf_raise', 'Smith machine standing calf raise', 'plate_machine', 'Smith machine', smith),
     lift('leg_press_calf_raise', 'Leg press calf raise', 'plate_machine', 'Leg press', smith),
     lift('donkey_calf_raise', 'Donkey calf raise', 'machine', 'Donkey calf machine', {
-      cue: 'Bent over at the hips with the pad on your lower back. No donkey machine? Tap can\'t do this.',
+      cue: 'Bent over at the hips with the pad on your lower back. No donkey machine? Tap Change exercise.',
     }),
     lift('db_calf_raise', 'Dumbbell calf raise on a step', 'db', 'Dumbbells'),
     lift('one_leg_calf_raise', 'One-leg calf raise on a step', 'bw', 'No equipment'),

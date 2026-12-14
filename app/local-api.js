@@ -156,7 +156,7 @@ const routes = {
       d.sessions = d.sessions.filter((s) => isOtherProgramKey(s.session_key));
       d.states = d.states.filter((s) => isOtherProgramKey(s.exercise_key));
       d.cardio = []; d.tests = [];
-      // Today's "can't do this" changes in the other program are not the
+      // Today's "change exercise" changes in the other program are not the
       // block's to clear either.
       d.custom = (d.custom ?? []).filter((c) => isOtherProgramKey(c.session_key));
       // Check-ins stay: bodyweight is one history across both programs. They
@@ -333,7 +333,7 @@ const routes = {
     return { ok: true, action, exerciseKey, replaces: replaces ?? null };
   },
 
-  // The list behind "can't do this" on one card.
+  // The list behind "change exercise" on one card.
   'GET /api/session/swaps': async (_b, params) => {
     const d = await requireBlock();
     return blockSwapList(snapOf(d), {
@@ -512,7 +512,7 @@ const routes = {
     return reply;
   },
 
-  // "Can't do this": the other pairs for that body part, each with the weight
+  // "Change exercise": the other pairs for that body part, each with the weight
   // it would start at.
   'GET /api/ffe/swaps': async (_b, params) =>
     ffeSwapList(ffeSnapOf(await doc()), {
@@ -611,7 +611,7 @@ const routes = {
     return reply;
   },
 
-  // "Can't do this": the lifts that can stand in, each with its starting weight.
+  // "Change exercise": the lifts that can stand in, each with its starting weight.
   'GET /api/rx/swaps': async (_b, params) =>
     rxSwapList(rxSnapOf(await doc()), {
       program: params?.get('program'),

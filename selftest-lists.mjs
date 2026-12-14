@@ -263,7 +263,8 @@ const w2 = rxDay(snap, 'grind', '2026-12-21', { week: 2, n: 1 });
 const bench2 = card(w2, 'bench_press');
 ok('week 2 workout 1 is 3-6 reps with a drop set', w2.head.reps === '3–6' && w2.head.tech === 'drop');
 ok('bench at 3-6 is ESTIMATED from 185 x 9', bench2.weight === 205 && bench2.basis === 'est', `${bench2.weight} ${bench2.basis}`);
-ok('and the card says it is an estimate, and from which sets', bench2.basisNote === 'Estimated from Dec 14: 185 lb × 9, 7, 6, 6. Set 1 is the real test.', bench2.basisNote);
+ok('and the card says it is an estimate', bench2.basisNote === 'Estimated from last time, for 3–6 reps today. Set 1 is the real test.', bench2.basisNote);
+ok('with the sets it came from in the Last time box', bench2.history[0].line === '185 lb × 9, 7, 6, 6' && bench2.history[0].when === 'Mon, Dec 14', bench2.history[0]?.line);
 ok('the drop is worked out from that weight', bench2.lastSet.kind === 'drop' && bench2.lastSet.drop.weight === 155, bench2.lastSet.short);
 ok('the previous outing sits beside it', bench2.previous?.date === d1 && bench2.previous.sets.length === 4);
 ok('a lift never done has no number', card(w2, 'seated_calf_raise').weight == null && card(w2, 'seated_calf_raise').basis == null);
@@ -329,8 +330,9 @@ ok('then week 2 workout 1', day.week === 2 && day.n === 1 && day.label === 'Week
 ok('and the top of week 2 says so', /Week 1 is done/.test(day.weekNote ?? ''), day.weekNote);
 ok('week 2 starts with nothing ticked', day.doneInWeek.every((x) => x === false));
 ok('bodyweight logs with no weight and holds', snap.sessions.at(-1).sets[0].weight === null);
-ok('a lift done before but with no number says when', /^Last time, Dec 16: 20\.$/.test(card(rxDay(snap, 'shred', '2026-12-21'), 'dips').basisNote ?? ''),
-  card(rxDay(snap, 'shred', '2026-12-21'), 'dips').basisNote);
+ok('a lift done before but with no number shows it in the Last time box',
+  card(rxDay(snap, 'shred', '2026-12-21'), 'dips').history[0]?.line === '20 reps' && card(rxDay(snap, 'shred', '2026-12-21'), 'dips').basisNote == null,
+  card(rxDay(snap, 'shred', '2026-12-21'), 'dips').history[0]?.line);
 
 // Run a whole program to its end and check it wraps.
 snap = fresh();
@@ -350,7 +352,7 @@ ok('week 3 into 4 announces phase 2', /phase 2/.test(SHRED.weekDone(3)));
 ok('bench came round again at the same reps in week 4: its own weight',
   card(rxDay(snap, 'shred', '2027-03-08', { week: 1, n: 1 }), 'bench_press').basis === 'own');
 
-// ============================================================ can't do this
+// ============================================================ change exercise
 console.log('\n--- can\'t do this ---');
 
 snap = fresh();

@@ -11,6 +11,7 @@
 
 import { liveBreakdown } from './load-line.js';
 import { swapPanel, swapLines } from './swap-picker.js';
+import { historyBox } from './history.js';
 
 let C = null; // { el, api, toast, render, collapsible, setTopbar }
 export function mountFfe(ctx) { C = ctx; }
@@ -31,7 +32,7 @@ function d4(key, pair) {
       aReps: last?.aReps ?? 13,         // middle of the 12-15 window
       // "Something else" is one move, so it has no second count.
       bReps: pair.bName == null ? null : (last?.bReps ?? 6),
-      picking: false,                    // the "can't do this" list is open
+      picking: false,                    // the "change exercise" list is open
       felt: null,                        // { areas:Set, level:number } when open
       coach: null,
       busy: false,
@@ -241,7 +242,7 @@ function pairCard(day, pair) {
     }),
   ]));
 
-  // "Can't do this": change the card for today, or change it back. Always
+  // "Change exercise": change the card for today, or change it back. Always
   // addressed to the pair the program called for in this slot.
   const change = async (body, msg) => {
     try {
@@ -309,6 +310,8 @@ function pairCard(day, pair) {
   }));
   // A replacement says where its weight came from.
   if (pair.swap?.note) card.append(el('div', { class: 'small muted', text: pair.swap.note }));
+  // What was logged on this pair last time, where the sets are entered.
+  if (!pair.swap?.other) card.append(historyBox(C, pair.history, d, redraw));
 
   // Logged sets. Tap one to fix it: a mistyped weight would otherwise become
   // next session's starting point.
@@ -398,7 +401,7 @@ function pairCard(day, pair) {
     // before a set is logged, and not on a card that is already a swap (that
     // one says "put it back" at the top).
     pair.canSwap && !pair.swap ? el('button', {
-      class: 'btn sm', text: 'can\'t do this',
+      class: 'btn sm', text: 'Change exercise',
       onclick: () => { d.picking = true; d.felt = null; redraw(); },
     }) : null,
   ]));

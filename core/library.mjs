@@ -187,7 +187,7 @@ export const LIBRARY = {
     load: 'bw', unit: 's', region: 'core',
   },
 
-  // ------------------------------------------------- the "can't do this" list
+  // ------------------------------------------------- the "change exercise" list
   // Replacements named in core/swaps.mjs that were not already above. A swap
   // keeps the planned lift's sets and reps, so the numbers here only matter
   // if one is ever added to a day on its own. `start` is there for the kinds

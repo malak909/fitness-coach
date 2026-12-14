@@ -491,7 +491,7 @@ console.log(process.exitCode ? '\nFAILURES above (starting numbers).' : 'Startin
 }
 console.log(process.exitCode ? '\nFAILURES above (leg press).' : 'Leg press checks passed too.');
 
-// ------------------------------------------------ can't do this, on the phone
+// ------------------------------------------------ change exercise, on the phone
 // The swap through the app's own API, the way the cards call it: the list, the
 // change for today, the sets under the replacement, the way back.
 {
@@ -619,6 +619,8 @@ console.log(process.exitCode ? '\nFAILURES above (can\'t do this).' : 'Swap chec
   // The next day, and the next week's estimate.
   day = await api('/api/rx/day?program=grind&date=2027-09-07');
   ok('the schedule moves on', day.label === 'Week 1 · Workout 2' && day.head.reps === '18–20');
+  const again = (await api('/api/rx/day?program=grind&date=2027-09-07&week=1&n=1')).slots[0];
+  ok('the Last time box has what was logged the day before', again.history[0]?.ago === 'yesterday' && /^185 lb × /.test(again.history[0].line), again.history[0]?.line);
   day = await api('/api/rx/day?program=grind&date=2027-09-13&week=2&n=1');
   ok('next week\'s press is an estimate, with its drop', day.slots[0].basis === 'est' && day.slots[0].lastSet?.kind === 'drop',
     `${day.slots[0].weight} ${day.slots[0].lastSet?.short}`);
@@ -628,7 +630,7 @@ console.log(process.exitCode ? '\nFAILURES above (can\'t do this).' : 'Swap chec
   ok('Shred opens on week 1, day 1 and knows the press from Daily Grind',
     shred.label === 'Week 1 · Day 1' && shred.slots[0].key === press && shred.slots[0].weight != null, `${shred.slots[0].weight} ${shred.slots[0].basis}`);
 
-  // Can't do this.
+  // Change exercise.
   const S = '2027-09-14';
   const list = await api(`/api/rx/swaps?program=shred&week=1&n=1&date=${S}&slot=${press}`);
   const alt = list.options[0];

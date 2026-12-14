@@ -1,4 +1,4 @@
-// The list behind "can't do this", shared by both programs' cards.
+// The list behind "change exercise", shared by both programs' cards.
 //
 // Tony's case: every bench is taken, so he presses dumbbells. He asked for a
 // button on the card, a short list of what to do instead for that body part,

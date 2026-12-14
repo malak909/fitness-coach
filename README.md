@@ -211,7 +211,7 @@ What the cards add is what these programs make you work out for yourself:
   any workout of any week can be opened.
 
 The two programs share lifts, so a bench press logged in one is history for
-the other. "Can't do this" works on every card: the list is the other lifts
+the other. "Change exercise" works on every card: the list is the other lifts
 that do the same job (`core/lifts.mjs`), the same movement on other equipment
 first, with the weight carried across where there is an honest way to.
 
@@ -352,13 +352,13 @@ calendar your running is.
 | `core/plan.mjs` | the whole block — sessions, rep ranges, run progression, tests, goals. **Edit here to change the program.** |
 | `core/library.mjs` | the rest of the gym — lifts you can swap in or add, each with its caution |
 | `core/equivalence.mjs` | what one lift is worth in another — the stand-in maths, and what it refuses to convert |
-| `core/swaps.mjs` | the "can't do this" list for Full, Fast, Extended and the 8-week block, and the rule for each replacement's starting weight |
+| `core/swaps.mjs` | the "change exercise" list for Full, Fast, Extended and the 8-week block, and the rule for each replacement's starting weight |
 | `core/programs.mjs` | the programs the app knows, and how each one's rows are told apart in the shared store |
 | `core/lifts.mjs` | every lift Daily Grind and Shortcut to Shred use, plus the ones that can stand in for them, grouped by the job they do |
 | `core/grind.mjs`, `core/shred.mjs` | the rules of those two programs: rep schemes, techniques, how each runs |
 | `core/rx-builtin.mjs` | the workouts of those two programs: which lifts, in what order, for how many sets |
 | `core/rx-lists.mjs` | the checks those workouts must pass before the engine uses them |
-| `core/rx-engine.mjs` | their engine: the day's cards, the weight when the reps change, finish, "can't do this" |
+| `core/rx-engine.mjs` | their engine: the day's cards, the weight when the reps change, finish, "change exercise" |
 | `core/rx-load.mjs` | what one of their cards says about its weight: the plate call, the drop-set weight, the last set |
 | `app/rx-view.js` | their Today, Plan and Progress |
 | `app/swap-picker.js` | that list on a card: the rows, do it later, something else |
@@ -388,14 +388,26 @@ calendar your running is.
 | `selftest-equipment.mjs` | `node selftest-equipment.mjs` — 64 assertions: the gym profile changes the calls, an empty one changes nothing, and the leg press is called per side |
 | `selftest-swaps.mjs` | `node selftest-swaps.mjs` — 133 assertions: the swap list, each replacement's starting weight, the planned lift keeping its own numbers, and the 20–30% drop |
 | `selftest-rx.mjs` | `node selftest-rx.mjs` — 208 assertions on the Daily Grind and Shortcut to Shred engine: the rules, estimates, the drop, the schedule, swaps. Run on made-up workouts (`selftest-rx-fixture.mjs`), so they do not change when a workout does |
+| `selftest-history.mjs` | `node selftest-history.mjs` — 34 assertions on the Last time box (what was logged on a lift before today, in every program) and on the swap list's wording when there is nothing to convert yet |
+| `core/history.mjs`, `app/history.js` | the Last time box on every exercise card: the date, how long ago, and each set as it was logged, with the few times before that one tap away |
 | `selftest-lists.mjs` | `node selftest-lists.mjs` — 201 assertions on the two programs' real workouts (`core/rx-builtin.mjs`) and the engine run on them |
 | `data/coach.db` | PC data. Git-ignored. **Testing the PC server? Point it at a throwaway file with `COACH_DB=path` — that is the only variable `db.mjs` reads, and any other name silently writes here.** |
 
-## Can't do this: a swap for today
+## Last time, on every card
+
+Each exercise card, in every program, has a **Last time** box where the sets are
+entered: the date, how long ago, and each set as it was logged (*185 lb × 9, 8, 7, 6*).
+It stays on the card after today's sets go in. **Show earlier** opens the few times
+before that. A card you have never done says *no sets logged yet*. A swapped card shows
+the history of the lift it was swapped to. In Full, Fast, Extended a set is two rep
+counts, so the line reads *55 lb × 14 + 7, 12 + 5*: the 1st move + the 2nd. The code is
+`core/history.mjs` and `app/history.js`.
+
+## Change exercise: a swap for today
 
 Every bench is taken, so you press dumbbells. Logging that on the bench card would tell
 next week to load the bar to 55 lb. So every workout card, in every program, has a
-**can't do this** button:
+**Change exercise** button:
 
 1. Tap it and pick what you will do instead from a short list for that body part. The
    closest match is on top: the same move on other equipment, then other moves.
@@ -433,7 +445,7 @@ sits where the "Your gym — equipment" settings card used to be: a form about t
 tree was information nobody standing at a rack needs. What was asked for instead is a
 quick reference — what do I put on it?
 
-- Pick **Barbell**, **Hex bar** or **Leg press**, and **lb** or **kg**.
+- Pick **Barbell**, **Hex bar**, **Leg press** or **Dumbbells**, and **lb** or **kg**.
 - Type a weight. − and + take one big plate off each side, or add one.
 - It draws the load and says it: *Each side: 2 × 45 lb. Bar 45 lb. Total 225 lb (102 kg).*
 
@@ -452,6 +464,15 @@ burnout set — from 205 lb: *165 lb · 20% off*, *155 lb · 25% off*, *145 lb �
 Tap one and the picture and the "each side" line change to that weight; **Back to 205
 lb** returns. Each is rounded to something the plates can make, the same way as any
 other weight.
+
+**Barbell to dumbbells, and back.** On the Barbell tab, under the answer: *The same lift
+with dumbbells: 90 lb in each hand* (for 225 lb: 83% of the bar, split in two, is 93.4, so
+the pair at or just below). The Dumbbells tab goes the other way: type one dumbbell's
+weight and it shows the barbell that matches, with its plates (50 lb in each hand: 120 lb).
+It is the rule the "Change exercise" list uses (`DB_SHARE` in `core/swaps.mjs`), which
+needs a logged weight to work from; with an empty log that list now says *No weight to
+convert yet* on a bar-and-dumbbell twin instead of a bare "start light". The figure was
+measured on the bench press, so it is called a starting point.
 
 **The leg press takes plates.** It has a peg each side, so its cards — Leg press in the
 8-week block's Lower B, and the leg press calf raises in Full, Fast, Extended workout 3 —

@@ -56,7 +56,7 @@ export const BUILTIN_LISTS = {
       ] },
     ],
     notes: {
-      "db_curl": "The program says dumbbell or barbell. For the bar, tap \"can't do this\" and pick Barbell curl."
+      "db_curl": "The program says dumbbell or barbell. For the bar, tap \"Change exercise\" and pick Barbell curl."
     },
     gaps: [],
   },

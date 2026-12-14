@@ -1,6 +1,6 @@
 // Daily Grind and Shortcut to Shred: the rules of both programs, the checks
 // their workouts must pass, the weight a card opens with when the reps change,
-// the last set (drop set, rest-pause), the schedule, and "can't do this".
+// the last set (drop set, rest-pause), the schedule, and "change exercise".
 //
 // The engine is run here on made-up workouts (selftest-rx-fixture.mjs), so
 // these tests are about the rules and do not change when a workout does. The
@@ -291,7 +291,8 @@ const w2 = rxDay(snap, 'grind', '2026-12-21', { week: 2, n: 1 });
 const press2 = card(w2, 'incline_bench');
 ok('week 2 workout 1 is 3-6 reps with a drop set', w2.head.reps === '3–6' && w2.head.tech === 'drop');
 ok('the press at 3-6 is ESTIMATED from 185 x 9', press2.weight === 205 && press2.basis === 'est', `${press2.weight} ${press2.basis}`);
-ok('and the card says it is an estimate, and from which sets', press2.basisNote === 'Estimated from Dec 14: 185 lb × 9, 7, 6, 6. Set 1 is the real test.', press2.basisNote);
+ok('and the card says it is an estimate', press2.basisNote === 'Estimated from last time, for 3–6 reps today. Set 1 is the real test.', press2.basisNote);
+ok('with the sets it came from in the Last time box', press2.history[0].line === '185 lb × 9, 7, 6, 6' && press2.history[0].when === 'Mon, Dec 14', press2.history[0]?.line);
 ok('the drop is worked out from that weight', press2.lastSet.kind === 'drop' && press2.lastSet.drop.weight === 155, press2.lastSet.short);
 ok('the previous outing comes along', press2.previous?.date === d1 && press2.previous.sets.length === 4);
 ok('a lift never done has no number', card(w2, 'leg_extension').weight == null && card(w2, 'leg_extension').basis == null);
@@ -364,8 +365,9 @@ ok('then week 2 workout 1', day.week === 2 && day.n === 1 && day.label === 'Week
 ok('and the top of week 2 says so', /Week 1 is done/.test(day.weekNote ?? ''), day.weekNote);
 ok('week 2 starts with nothing ticked', day.doneInWeek.every((x) => x === false));
 ok('bodyweight logs with no weight and holds', snap.sessions.at(-1).sets[0].weight === null);
-ok('a lift done before but with no number says when', /^Last time, Dec 16: 20\.$/.test(card(rxDay(snap, 'shred', '2026-12-21'), 'dips').basisNote ?? ''),
-  card(rxDay(snap, 'shred', '2026-12-21'), 'dips').basisNote);
+ok('a lift done before but with no number shows it in the Last time box',
+  card(rxDay(snap, 'shred', '2026-12-21'), 'dips').history[0]?.line === '20 reps' && card(rxDay(snap, 'shred', '2026-12-21'), 'dips').basisNote == null,
+  card(rxDay(snap, 'shred', '2026-12-21'), 'dips').history[0]?.line);
 
 // Run a whole program to its end and check it wraps.
 snap = fresh();
@@ -384,7 +386,7 @@ ok('and the schedule wraps to week 1, day 1', rxDay(snap, 'shred', '2027-03-08')
 ok('a lift that came round again at the same reps opens at its own weight',
   card(rxDay(snap, 'shred', '2027-03-08', { week: 1, n: 1 }), 'incline_bench').basis === 'own');
 
-// ============================================================ can't do this
+// ============================================================ change exercise
 console.log('\n--- can\'t do this ---');
 
 snap = fresh();

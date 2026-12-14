@@ -15,6 +15,7 @@ import { equivalentTarget, toReference, fromReference, learnedRatio } from './eq
 import { runGate } from './analysis.mjs';
 import { normalizeEquipment } from './equipment.mjs';
 import { BLOCK_SWAPS, blockSwapRule, blockDirection } from './swaps.mjs';
+import { liftHistory } from './history.mjs';
 
 /**
  * The gym profile for this block, from settings.
@@ -97,7 +98,7 @@ export function sessionExercises(snap, sessionKey, dateISO = null) {
       // the dose. Keeping the reps is also what makes the equivalent weight
       // mean anything — "the same thing with dumbbells" is same reps, matched load.
       if (i >= 0) {
-        // On the "can't do this" list (core/swaps.mjs)? Then the list says how
+        // On the "change exercise" list (core/swaps.mjs)? Then the list says how
         // its weight is found and what it is called.
         const curated = blockSwapRule(m.replaces, def.key);
         // A hold swapped for a rep exercise (or back) keeps its own numbers:
@@ -179,7 +180,7 @@ export function dayPlan(snap, dateISO = todayISO(), pick = null) {
     const p = prescribe(ex, st, week, { bodyweight: block.start_weight, equipment });
     const done = loggedSets.filter((s) => s.exercise_key === ex.key);
 
-    // A replacement from the "can't do this" list says where its weight came
+    // A replacement from the "change exercise" list says where its weight came
     // from, and opens at that weight until something is logged on it: its own
     // last weight, or the planned lift's carried across where there is an
     // honest way to carry it. A machine gets no number at all. The planned
@@ -264,6 +265,9 @@ export function dayPlan(snap, dateISO = todayISO(), pick = null) {
       // What you did last time on this lift, so you can see whether you are
       // beating it while you are beating it, rather than afterwards.
       previous: previousOuting(snap, ex.key, dateISO),
+      // The same, as the "Last time" box on the card shows it, with the few
+      // times before that (core/history.mjs).
+      history: ex.other ? [] : liftHistory(snap, ex.key, dateISO),
       // Warm-ups do not count against the prescribed sets.
       setsRemaining: Math.max(0, p.sets - done.filter((s) => (s.kind ?? 'working') !== 'warmup').length),
     };
@@ -525,7 +529,7 @@ export function endSession(snap, { date = todayISO(), sessionKey, status, notes 
       });
     }
 
-    // A replacement from the "can't do this" list leaves the planned lift
+    // A replacement from the "change exercise" list leaves the planned lift
     // alone: its sets were saved under what was actually done, and the planned
     // lift keeps its own numbers.
     //
@@ -640,10 +644,10 @@ export function rederiveState(snap, exerciseKey) {
   };
 }
 
-// ------------------------------------------------------------ can't do this
+// ------------------------------------------------------------ change exercise
 
 /**
- * The list behind "can't do this" on one card: the replacements chosen for
+ * The list behind "change exercise" on one card: the replacements chosen for
  * that lift (core/swaps.mjs), each with the weight it would open at today.
  * `exerciseKey` is the plan lift on the card.
  */

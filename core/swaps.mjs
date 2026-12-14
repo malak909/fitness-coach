@@ -1,4 +1,4 @@
-// "Can't do this" — what to do instead, for today only, and what weight to
+// "Change exercise" — what to do instead, for today only, and what weight to
 // start with.
 //
 // The bench is taken, so you press dumbbells. Logging that on the bench card
@@ -462,6 +462,15 @@ export function ffeDirection(snap, n, planned, option, equipment) {
       }
       return { basis: c.basis, weight: c.weight, note, short: `${cap(BASIS_LABEL[c.basis])}: ${say(c.weight)}` };
     }
+  }
+  // The same movement on other equipment, and nothing logged to carry over
+  // yet: say so, so it is clear the app will work it out once there is.
+  if (option.move && from?.move === option.move && from.impl !== option.impl) {
+    return {
+      basis: 'test', weight: null,
+      note: `No weight is logged on the planned pair yet, so there is nothing to convert. ${TEST_NOTE}`,
+      short: 'No weight to convert yet. Start light',
+    };
   }
   return { basis: 'test', weight: null, note: TEST_NOTE, short: 'Start light, find it' };
 }

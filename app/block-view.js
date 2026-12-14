@@ -22,6 +22,7 @@
 import { stepperRow, feltPanel, warmupCard, weighInCard } from './ffe-view.js';
 import { liveBreakdown } from './load-line.js';
 import { swapPanel, swapLines } from './swap-picker.js';
+import { historyBox } from './history.js';
 
 let C = null; // { el, api, toast, render, collapsible, setTopbar, dayQuery, equipment }
 export function mountBlock(ctx) { C = ctx; }
@@ -63,7 +64,7 @@ function d4(ex) {
       busy: false,
       editing: null,
       more: false,
-      picking: false, // the "can't do this" list is open
+      picking: false, // the "change exercise" list is open
     });
   }
   return draft.get(ex.key);
@@ -309,12 +310,12 @@ function exerciseCard(day, ex, i) {
   const tags = [];
   if (ex.main) tags.push(el('span', { class: 'pill accent', text: 'main lift' }));
   if (ex.deloaded) tags.push(el('span', { class: 'pill', text: 'deload' }));
-  // A swap made from the "can't do this" list says so on its own line below;
+  // A swap made from the "change exercise" list says so on its own line below;
   // this pill is for one made any other way.
   if (ex.replacedName && !ex.swap) tags.push(el('span', { class: 'pill warn', text: `swapped for ${ex.replacedName}` }));
   if (tags.length) card.append(el('div', { class: 'row', style: 'gap:6px;margin-top:4px' }, tags));
 
-  // "Can't do this": change the card for today, or change it back.
+  // "Change exercise": change the card for today, or change it back.
   const change = async (body, msg) => {
     try {
       await api('/api/session/exercise', { date: day.date, sessionKey: day.session.key, ...body }, 'POST');
@@ -367,10 +368,8 @@ function exerciseCard(day, ex, i) {
   if (ex.standsIn?.theirCall) {
     card.append(el('div', { class: 'small muted', text: `Standing in for ${ex.standsIn.name} (${ex.standsIn.theirCall}).` }));
   }
-  if (ex.previous?.sets?.length) {
-    card.append(el('div', { class: 'small muted', text:
-      `Last time (${ex.previous.date}): ${ex.previous.sets.map((s) => `${fmt(s.weight)}×${fmt(s.reps)}`).join(', ')}` }));
-  }
+  // What was logged on this lift last time, where the sets are entered.
+  if (!ex.swap?.other) card.append(historyBox(C, ex.history, d, redraw));
 
   // Logged sets — tap to fix or delete.
   for (const s of ex.logged) {
@@ -451,7 +450,7 @@ function exerciseCard(day, ex, i) {
     // before a set is logged, and not on a card that is already a swap (that
     // one says "put it back" at the top).
     ex.canSwap && !ex.swap ? el('button', {
-      class: 'btn sm', text: 'can\'t do this',
+      class: 'btn sm', text: 'Change exercise',
       onclick: () => { d.picking = true; d.felt = null; redraw(); },
     }) : null,
   ]));

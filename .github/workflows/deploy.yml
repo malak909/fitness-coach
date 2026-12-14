@@ -62,6 +62,9 @@ jobs:
       - name: Check the Daily Grind and Shortcut to Shred workouts
         run: node selftest-lists.mjs
 
+      - name: Check the Last time box on every program's cards
+        run: node selftest-history.mjs
+
       - name: Make sure no personal details are being published
         run: |
           if grep -rniE 'clay kaserne|wiesbaden|malak' dist/; then

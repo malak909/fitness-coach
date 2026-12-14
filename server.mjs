@@ -277,7 +277,7 @@ const routes = {
     return { ok: true, action, exerciseKey, replaces: replaces ?? null };
   },
 
-  // The list behind "can't do this" on one card.
+  // The list behind "change exercise" on one card.
   'GET /api/session/swaps': (_b, url) => blockSwapList(snapshot(), {
     date: url.searchParams.get('date') || todayISO(),
     sessionKey: url.searchParams.get('session') || null,
@@ -443,7 +443,7 @@ const routes = {
     return reply;
   },
 
-  // "Can't do this": the other pairs for that body part, each with the weight
+  // "Change exercise": the other pairs for that body part, each with the weight
   // it would start at.
   'GET /api/ffe/swaps': (_b, url) => ffeSwapList(fullSnapshot(), {
     date: url.searchParams.get('date') || todayISO(),
@@ -586,7 +586,7 @@ const routes = {
     return reply;
   },
 
-  // "Can't do this": the lifts that can stand in, each with its starting weight.
+  // "Change exercise": the lifts that can stand in, each with its starting weight.
   'GET /api/rx/swaps': (_b, url) => rxSwapList(fullSnapshot(), {
     program: url.searchParams.get('program'),
     week: url.searchParams.get('week'),

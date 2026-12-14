@@ -18,6 +18,7 @@
 
 import { stepperRow, feltPanel, warmupCard, weighInCard } from './ffe-view.js';
 import { swapPanel, swapLines } from './swap-picker.js';
+import { historyBox } from './history.js';
 import { rxBreakdown, lastSetPlan } from './core/rx-load.mjs';
 
 let C = null; // { el, api, toast, render, collapsible, setTopbar, equipment }
@@ -46,7 +47,7 @@ function draftOf(v, day, slot) {
     v.draft.set(id, {
       weight: last ? last.weight : slot.weight,
       reps: last?.reps ?? Math.round((slot.repLow + slot.repHigh) / 2),
-      picking: false, // the "can't do this" list is open
+      picking: false, // the "change exercise" list is open
       felt: null,
       coach: null,
       busy: false,
@@ -223,7 +224,7 @@ function liftCard(program, day, slot) {
     }),
   ]));
 
-  // "Can't do this": change the card for today, or change it back. Always
+  // "Change exercise": change the card for today, or change it back. Always
   // addressed to the lift the program called for in this slot.
   const change = async (body, msg) => {
     try {
@@ -283,6 +284,9 @@ function liftCard(program, day, slot) {
     card.append(el('div', { class: 'small muted', text:
       `Past ${slot.repHigh} reps, add weight. Short of ${slot.repLow}, take off some of your bodyweight, or just get what you can.` }));
   }
+
+  // What was logged on this lift last time, where the sets are entered.
+  if (!slot.swap?.other) card.append(historyBox(C, slot.history, d, redraw));
 
   // The last set. One line while it is still ahead; the steps, set apart,
   // when it is the set about to be done.
@@ -385,7 +389,7 @@ function liftCard(program, day, slot) {
     // The equipment is taken: open the list of what to do instead. Only
     // before a set is logged, and not on a card that is already a swap.
     slot.canSwap && !slot.swap ? el('button', {
-      class: 'btn sm', text: 'can\'t do this',
+      class: 'btn sm', text: 'Change exercise',
       onclick: () => { d.picking = true; d.felt = null; redraw(); },
     }) : null,
   ]));

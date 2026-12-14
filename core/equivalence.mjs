@@ -46,7 +46,7 @@ const MOVE = {
   bb_bench: { family: 'horizontal_press', eq: 1.00, note: 'the reference lift' },
   bb_incline_bench: { family: 'horizontal_press', eq: 1.21, note: 'incline runs about 83% of flat' },
   close_grip_bench: { family: 'horizontal_press', eq: 1.18, note: 'close grip runs about 85% of flat' },
-  // 2 / 0.83: the share the "can't do this" list uses (core/swaps.mjs DB_SHARE),
+  // 2 / 0.83: the share the "change exercise" list uses (core/swaps.mjs DB_SHARE),
   // so the app has one dumbbell rule, not two.
   db_bench: { family: 'horizontal_press', eq: 2.41, perHand: true, note: 'two dumbbells ≈ 83% of the bar' },
   db_flat_bench: { family: 'horizontal_press', eq: 2.41, perHand: true, note: 'two dumbbells ≈ 83% of the bar' },

@@ -21,7 +21,7 @@
 //     rest-pause). The weight to drop to is worked out in rx-load.mjs.
 //
 // What carries over from the other programs, deliberately: the pain rails
-// (4-5 lighten or swap, 6+ stop), the gym profile, and "can't do this".
+// (4-5 lighten or swap, 6+ stop), the gym profile, and "change exercise".
 //
 // The workouts themselves (which lifts, what order, how many sets) are in
 // core/rx-builtin.mjs, checked once when this file loads. The rules that turn
@@ -36,6 +36,7 @@ import { GRIND } from './grind.mjs';
 import { SHRED } from './shred.mjs';
 import { LIFTS, liftOf, liftOtherKey, swapCandidates, LIFT_NOTES } from './lifts.mjs';
 import { BUILTIN_LISTS } from './rx-builtin.mjs';
+import { liftHistory } from './history.mjs';
 import { WARMUP, COOLDOWN } from './plan.mjs';
 import { equipOf, todayISO } from './engine.mjs';
 import { convertLoad, dumbbellToBar } from './swaps.mjs';
@@ -221,15 +222,15 @@ export function weightFor(snap, lift, lo, hi, equipment, opts = {}) {
   const st = (snap.states ?? []).find((x) => x.exercise_key === rangeKey(lift.key, lo, hi));
   if (st?.working_weight != null) {
     return {
-      weight: st.working_weight, basis: 'own',
+      weight: st.working_weight, basis: 'own', from: inRange ? src.date : null,
       note: `Your weight for ${dash(lo, hi)} reps.${inRange ? ` Last time, ${outingLine(src)}.` : ''}`,
     };
   }
-  if (!src) return { weight: null, basis: null, note: null };
-  if (inRange) return { weight: src.best.weight, basis: 'last', note: `Last time, ${outingLine(src)}.` };
+  if (!src) return { weight: null, basis: null, note: null, from: null };
+  if (inRange) return { weight: src.best.weight, basis: 'last', from: src.date, note: `Last time, ${outingLine(src)}.` };
   const w = snapLoad(specOf(lift), epleyWeight(src.best.e1rm, (lo + hi) / 2), equipment);
-  if (w == null || !(w > 0)) return { weight: null, basis: null, note: null };
-  return { weight: w, basis: 'est', note: `Estimated from ${outingLine(src)}. Set 1 is the real test.` };
+  if (w == null || !(w > 0)) return { weight: null, basis: null, note: null, from: null };
+  return { weight: w, basis: 'est', from: src.date, note: `Estimated from ${outingLine(src)}. Set 1 is the real test.` };
 }
 
 /**
@@ -260,7 +261,7 @@ const flagOf = (lift) => (lift?.caution ? (FLAGS.find(([re]) => re.test(lift.cau
 
 /**
  * The cards actually being done in one workout on one date: the program's
- * lifts, plus whatever was changed that day with "can't do this".
+ * lifts, plus whatever was changed that day with "change exercise".
  *
  * Each slot keeps `planned` — the lift the program called for — while `lift`
  * and `key` are what is being done and what its sets are saved under, so the
@@ -336,7 +337,7 @@ export function rxSlots(snap, p, week, n, dateISO) {
   return ordered;
 }
 
-// ---------------------------------------------------------------- can't do this
+// ---------------------------------------------------------------- change exercise
 
 const TEST_NOTE = (lo, hi) => `No number for this one. Pick a weight you are sure you can do ${hi} times. `
   + `Past ${hi} on set 1, go up. Under ${lo}, go down.`;
@@ -407,6 +408,15 @@ export function rxDirection(snap, planned, option, lo, hi, equipment, opts = {})
       }
     }
   }
+  // The same movement on other equipment, and nothing logged to carry over
+  // yet: say so, so it is clear the app will work it out once there is.
+  if (planned && option.move && planned.move === option.move && planned.impl !== option.impl) {
+    return {
+      basis: 'test', weight: null,
+      note: `No weight is logged on the ${lower(planned.name)} yet, so there is nothing to convert. ${TEST_NOTE(lo, hi)}`,
+      short: 'No weight to convert yet. Start light',
+    };
+  }
   return { basis: 'test', weight: null, note: TEST_NOTE(lo, hi), short: 'Start light, find it' };
 }
 
@@ -417,7 +427,7 @@ function findSlot(snap, p, week, n, date, plannedKey) {
   return { slots, slot };
 }
 
-/** The list behind "can't do this" on one card. */
+/** The list behind "change exercise" on one card. */
 export function rxSwapList(snap, input) {
   const p = rxProgram(input.program);
   const week = Number(input.week), n = Number(input.n);
@@ -539,7 +549,7 @@ export function rxDay(snap, programId, dateISO = todayISO(), pick = null) {
 
     // Where the opening weight comes from, in order: today's own sets, then
     // this lift's history, then (for a replacement) the planned lift's.
-    let weight = null, basis = null, basisNote = null, swap = null;
+    let weight = null, basis = null, basisNote = null, basisFrom = null, swap = null;
     if (sl.other) {
       swap = {
         instead: sl.plannedName, basis: 'other', other: true, flag: null,
@@ -551,7 +561,7 @@ export function rxDay(snap, programId, dateISO = todayISO(), pick = null) {
       swap = { instead: sl.plannedName, basis: d.basis, note: d.note, other: false, flag: flagOf(sl.lift) };
     } else {
       const w = weightFor(snap, sl.lift, sl.repLow, sl.repHigh, equipment, opts);
-      weight = w.weight; basis = w.basis; basisNote = w.note;
+      weight = w.weight; basis = w.basis; basisNote = w.note; basisFrom = w.from;
     }
     if (logged.length) {
       weight = logged[logged.length - 1].weight;
@@ -562,8 +572,23 @@ export function rxDay(snap, programId, dateISO = todayISO(), pick = null) {
       ? { kind: 'unset', plain: 'Put in the weight you used' }
       : rxBreakdown(spec, weight, equipment, range);
     const previous = sl.other ? null : lastOuting(snap, sl.key, opts);
-    // No number to explain (bodyweight, say), but it has been done before.
-    if (!sl.swap && basisNote == null && previous) basisNote = `Last time, ${outingLine(previous)}.`;
+    // The "Last time" box on the card (core/history.mjs). "Something else" is
+    // a different exercise every time, so it has none.
+    const history = sl.other ? [] : liftHistory(snap, sl.key, dateISO);
+    // The line under the weight says where the number came from. The sets
+    // themselves are in the box, so they are spelled out here only when the
+    // number was worked out from an older outing than the one the box shows.
+    if (!sl.swap) {
+      const reps = dash(sl.repLow, sl.repHigh);
+      const fromLast = basisFrom != null && basisFrom === history[0]?.date;
+      if (basis === 'own') basisNote = `Your weight for ${reps} reps.`;
+      else if (basis === 'last') {
+        basisNote = fromLast ? 'The same weight as last time, which was at these reps.'
+          : `The weight you used ${shortDate(basisFrom)}, at these reps.`;
+      } else if (basis === 'est' && fromLast) {
+        basisNote = `Estimated from last time, for ${reps} reps today. Set 1 is the real test.`;
+      }
+    }
     const tech = sl.other ? 'none' : sl.tech;
     return {
       key: sl.key,
@@ -594,6 +619,7 @@ export function rxDay(snap, programId, dateISO = todayISO(), pick = null) {
       breakdown,
       step: rxStep(spec, equipment),
       previous: previous ? { date: previous.date, sets: previous.sets } : null,
+      history,
       logged,
       setsRemaining: Math.max(0, sl.sets - logged.length),
       swap,

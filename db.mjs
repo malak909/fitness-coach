@@ -228,7 +228,7 @@ export const q = {
     `UPDATE exercise_state SET block_id = ? WHERE block_id = ?
        AND (exercise_key GLOB 'ffe_w*' OR exercise_key GLOB 'lift_*' OR exercise_key GLOB 'lifto_*')`,
   ),
-  // Today's "can't do this" changes in those programs go with them.
+  // Today's "change exercise" changes in those programs go with them.
   moveOtherCustom: db.prepare(
     `UPDATE session_custom SET block_id = ? WHERE block_id = ?
        AND (session_key GLOB 'ffe_w*' OR session_key GLOB 'grind_*' OR session_key GLOB 'shred_*')`,

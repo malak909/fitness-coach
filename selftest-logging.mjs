@@ -95,8 +95,11 @@ const mon = '2026-12-07';
   ok('and the warm-up left out of it', !sq.previous.sets.some((s) => s.weight === 95));
   ok('the numbers are the ones lifted', sq.previous.sets[0].weight === 135 && sq.previous.sets[0].reps === 10);
 
+  ok('the card\'s Last time box says it in one line', sq.history[0]?.line === '135 lb × 10, 10, 10, 10' && sq.history[0].date === mon, sq.history[0]?.line);
+  ok('and when that was', /^Mon, Dec 7$/.test(sq.history[0].when) && sq.history[0].ago === '7 days ago', `${sq.history[0]?.when} · ${sq.history[0]?.ago}`);
+
   const fresh = day.exercises.find((e) => e.key === 'pallof');
-  ok('a lift never done has no "last time"', fresh.previous === null);
+  ok('a lift never done has no "last time"', fresh.previous === null && fresh.history.length === 0);
 }
 
 // ------------------------------------------------------------ progress line

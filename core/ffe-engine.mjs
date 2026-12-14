@@ -19,6 +19,7 @@ import { loadBreakdown } from './progression.mjs';
 import { snapWeight, stepFor } from './equipment.mjs';
 import { equipOf, todayISO } from './engine.mjs';
 import { ffeResolveOption, ffeDirection, ffeSwapOptions, ffeOtherKey } from './swaps.mjs';
+import { liftHistory } from './history.mjs';
 
 // What the loading code needs to know about a pairing: both moves share one
 // implement and one weight. `sides` marks a plate machine with a peg each
@@ -40,7 +41,7 @@ const worstPain = (s) => Math.max(s.pain_back ?? 0, s.pain_hip ?? 0, s.pain_shou
 
 /**
  * The pairs actually being done in workout `n` on one date: the program's ten,
- * plus whatever was changed that day with "can't do this".
+ * plus whatever was changed that day with "change exercise".
  *
  * A swap is "the bench was taken today", not a change to the program, so the
  * changes live in `snap.custom` against a date and tomorrow the plan is back.
@@ -189,6 +190,9 @@ export function ffeDay(snap, dateISO = todayISO(), pick = null) {
       lastDecision: st?.last_decision ?? null,
       lastReason: st?.last_reason ?? null,
       logged,
+      // The "Last time" box: what was logged on this pair before today.
+      // "Something else" is a different exercise every time, so it has none.
+      history: sl.other ? [] : liftHistory(snap, key, dateISO),
       setsTarget: FFE_RULES.extendedSets,
       setsRemaining: Math.max(0, FFE_RULES.extendedSets - logged.length),
       thirdOptional: FFE_RULES.optionalThird,
@@ -415,9 +419,9 @@ export function ffeEndWorkout(snap, { date = todayISO(), workout } = {}) {
   };
 }
 
-// ------------------------------------------------------------ can't do this
+// ------------------------------------------------------------ change exercise
 
-/** The list behind "can't do this" on one card: other pairs for that body part. */
+/** The list behind "change exercise" on one card: other pairs for that body part. */
 export function ffeSwapList(snap, { date = todayISO(), workout, pairKey: plannedKey } = {}) {
   const n = Number(workout);
   const w = FFE_WORKOUTS.find((x) => x.n === n);

@@ -1,4 +1,4 @@
-// "Can't do this": the swap list, the weight each replacement starts at, and
+// "Change exercise": the swap list, the weight each replacement starts at, and
 // the promise that the planned lift keeps its own numbers.
 //
 // The numbers here are the ones on the list Tony reviewed: a 225 lb bench
