@@ -15,10 +15,6 @@
 //   - Daily Grind is supersets, so its cards come in pairs under one heading.
 //
 // One file serves both programs; `program` says which ('grind' | 'shred').
-//
-// The exercise lists are not part of the app (core/rx-lists.mjs says why), so
-// until the program file has been loaded on this device, each tab shows how
-// to load it instead.
 
 import { stepperRow, feltPanel, warmupCard, weighInCard } from './ffe-view.js';
 import { swapPanel, swapLines } from './swap-picker.js';
@@ -64,44 +60,6 @@ function draftOf(v, day, slot) {
 // Nothing to load: a band, or bodyweight with no weight added or taken off.
 const hasWeight = (slot, w) => slot.load !== 'band' && !(slot.load === 'bw' && w == null);
 
-// ---------------------------------------------------------- the program file
-
-// Pick the file, hand its text to the app, say what was loaded. The same
-// hidden-input approach as "Import backup", which is known to work in the
-// Android app.
-function pickProgramFile() {
-  const { el, api, toast, render } = C;
-  const input = el('input', { type: 'file', accept: '.json,application/json', style: 'display:none' });
-  input.addEventListener('change', async () => {
-    const file = input.files?.[0];
-    if (!file) return;
-    try {
-      const r = await api('/api/rx/lists', { doc: await file.text() }, 'POST');
-      for (const s of screens.values()) { s.draft.clear(); s.picked = null; s.lastSummary = null; }
-      toast(`Loaded: ${r.names.join(' and ')}.`, 'ok');
-      render();
-    } catch (e) { toast(e.message, 'stop'); }
-    finally { input.remove(); }
-  });
-  document.body.append(input);
-  input.click();
-}
-
-// What a tab shows until the lists are on this device.
-function loadCard(name) {
-  const { el } = C;
-  return el('div', { class: 'card' }, [
-    el('h2', { text: `${name}: load your program file` }),
-    el('p', { class: 'small', text:
-      `The workouts for ${name} are not on this device yet. Its exercise lists come from Jim Stoppani's members' area, `
-      + 'so they are not part of the published app. They are in your own program file.' }),
-    el('button', { class: 'btn primary wide', text: 'Load the program file', onclick: pickProgramFile }),
-    el('p', { class: 'small muted', style: 'margin:10px 0 0', text:
-      'Pick the file called "Stoppani programs (private).json". One file covers Daily Grind and Shortcut to Shred, '
-      + 'and it is a one-time step: the lists are then saved on this device with your logs.' }),
-  ]);
-}
-
 // ------------------------------------------------------------------- Today
 
 export async function viewRxToday(program) {
@@ -109,10 +67,6 @@ export async function viewRxToday(program) {
   const v = screenOf(program);
   const at = v.picked ? `&week=${v.picked.week}&n=${v.picked.n}` : '';
   const day = await api(`/api/rx/day?program=${program}${at}`);
-  if (!day.loaded) {
-    setTopbar(day.name, 'Program file not loaded yet');
-    return el('div', {}, [loadCard(day.name)]);
-  }
   setTopbar(day.label, day.supersets
     ? `${day.name} · ${day.head.reps} reps`
     : `${day.head.focus} · ${day.head.reps} reps`);
@@ -534,13 +488,6 @@ export async function viewRxPlan(program, topCard) {
   card.append(el('p', { class: 'small muted', text: p.source }));
   wrap.append(card);
 
-  // No lists on this device: the rules above still stand, and this is how to
-  // get the workouts.
-  if (!p.loaded) {
-    wrap.append(loadCard(p.name));
-    return wrap;
-  }
-
   const dayBlock = (d, withHead) => {
     const body = el('div');
     if (withHead) {
@@ -572,13 +519,6 @@ export async function viewRxPlan(program, topCard) {
     }
   }
 
-  wrap.append(el('div', { class: 'card tight' }, [
-    el('div', { class: 'spread', style: 'align-items:center' }, [
-      el('span', { class: 'small muted', style: 'flex:1', text:
-        'These workouts came from your program file. Load it again only if you are given a newer one.' }),
-      el('button', { class: 'btn sm', style: 'flex:0 0 auto', text: 'Load a file', onclick: pickProgramFile }),
-    ]),
-  ]));
   return wrap;
 }
 
@@ -616,10 +556,6 @@ export async function viewRxProgress(program) {
   const pr = await api(`/api/rx/progress?program=${program}`);
   setTopbar('Progress', pr.name);
   const wrap = el('div');
-  if (!pr.loaded) {
-    wrap.append(loadCard(pr.name));
-    return wrap;
-  }
 
   // How far in. Sentences, not a dashboard.
   wrap.append(el('div', { class: 'card' }, [

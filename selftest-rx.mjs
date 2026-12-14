@@ -1,10 +1,10 @@
-// Daily Grind and Shortcut to Shred: the rules of both programs, the program
-// file that carries their exercise lists, the weight a card opens with when
-// the reps change, the last set (drop set, rest-pause), the schedule, and
-// "can't do this".
+// Daily Grind and Shortcut to Shred: the rules of both programs, the checks
+// their workouts must pass, the weight a card opens with when the reps change,
+// the last set (drop set, rest-pause), the schedule, and "can't do this".
 //
-// The exercise lists are not in this repository (core/rx-lists.mjs says why),
-// so the engine is run here on made-up lists: selftest-rx-fixture.mjs.
+// The engine is run here on made-up workouts (selftest-rx-fixture.mjs), so
+// these tests are about the rules and do not change when a workout does. The
+// real workouts have their own check: selftest-lists.mjs.
 
 import { GRIND, GRIND_SCHEME, grindTechnique } from './core/grind.mjs';
 import { SHRED, SHRED_SCHEME, shredFocus } from './core/shred.mjs';
@@ -15,7 +15,7 @@ import { LIBRARY } from './core/library.mjs';
 import { FFE_WORKOUTS, pairKey } from './core/ffe.mjs';
 import {
   rxDay, rxLogSet, rxEndWorkout, rxSwapList, rxSwapAction, rxPlan, rxProgress, rxWhere, rxSessionKey,
-  rxReadLists, rxListsStatus, rxListNames,
+  rxCheckLists,
   epley1rm, epleyWeight, weightFor, lastOuting, setsLine,
 } from './core/rx-engine.mjs';
 import { dropFor, lastSetPlan, snapLoad, rxBreakdown, shortLoad } from './core/rx-load.mjs';
@@ -28,11 +28,11 @@ const ok = (name, cond, detail = '') => {
 };
 const throws = (fn) => { try { fn(); return null; } catch (e) { return e; } };
 
-const lists = rxReadLists(FIXTURE);
+const lists = rxCheckLists(FIXTURE);
 
-// A snapshot with the lists loaded, and the way the adapters persist to it.
+// A snapshot run on the made-up workouts, and the way the adapters persist to it.
 const bare = () => ({ block: null, sessions: [], states: [], cardio: [], checkins: [], tests: [], custom: [], settings: {}, seq: 1 });
-const fresh = () => ({ ...bare(), programs: lists });
+const fresh = () => ({ ...bare(), testLists: lists });
 let snap = fresh();
 function persist(writes) {
   if (writes.session) {
@@ -123,40 +123,31 @@ ok('every Full, Fast, Extended key still counts as another program\'s',
 ok('session keys round-trip', JSON.stringify(rxWhere(rxSessionKey(SHRED, 4, 6))) === JSON.stringify({ program: 'shred', week: 4, n: 6 })
   && rxWhere('ffe_w2') === null && rxWhere('lowerA') === null);
 
-// ======================================================== the program file
-console.log('\n--- the program file ---');
+// ============================================================ the workouts
+console.log('\n--- the checks the workouts must pass ---');
 
-ok('a program file loads both programs', rxListNames(lists).join() === 'Daily Grind,Shortcut to Shred');
-ok('as text or as an object', rxListNames(rxReadLists(JSON.stringify(FIXTURE))).length === 2);
-ok('Daily Grind: five workouts of supersets, four sets unless the file says otherwise',
+ok('the made-up workouts cover both programs', Object.keys(lists).join() === 'grind,shred');
+ok('Daily Grind: five workouts of supersets, four sets unless the list says otherwise',
   lists.grind.workouts.length === 5 && lists.grind.workouts[0].pairs.length === 6
   && lists.grind.workouts[0].pairs[0].sets === 4 && lists.grind.workouts[0].pairs.at(-1).sets === 3);
 ok('a lift can be shown under the program\'s own wording', lists.grind.workouts[0].pairs[1].b.lift === 'hammer_curl'
   && lists.grind.workouts[0].pairs[1].b.as === 'Hammer curl or rope hammer curl');
-ok('card notes and Plan notes come from the file', /Rope cable hammer curl/.test(lists.grind.notes.hammer_curl) && lists.grind.gaps.length === 1);
+ok('card notes and Plan notes come with the lists', /Rope cable hammer curl/.test(lists.grind.notes.hammer_curl) && lists.grind.gaps.length === 1);
 ok('Shred: all 36 days, reps read into a range', lists.shred.days.length === 36
   && lists.shred.days[0].rows[0].repLow === 9 && lists.shred.days[0].rows[0].repHigh === 11);
-ok('the engine knows what is loaded', JSON.stringify(rxListsStatus(fresh())) === '{"grind":true,"shred":true}'
-  && JSON.stringify(rxListsStatus(bare())) === '{"grind":false,"shred":false}');
-ok('a file may carry one program only',
-  rxListNames(rxReadLists({ ...FIXTURE, programs: { shred: FIXTURE.programs.shred } })).join() === 'Shortcut to Shred');
+ok('one program can be checked on its own', Object.keys(rxCheckLists({ shred: FIXTURE.shred })).join() === 'shred');
 
-const refused = (doc) => throws(() => rxReadLists(doc));
+const refused = (raw) => throws(() => rxCheckLists(raw));
 const withGrind = (change) => {
-  const g = structuredClone(FIXTURE.programs.grind);
+  const g = structuredClone(FIXTURE.grind);
   change(g);
-  return { ...FIXTURE, programs: { grind: g } };
+  return { grind: g };
 };
 const withShred = (change) => {
-  const s = structuredClone(FIXTURE.programs.shred);
+  const s = structuredClone(FIXTURE.shred);
   change(s);
-  return { ...FIXTURE, programs: { shred: s } };
+  return { shred: s };
 };
-ok('refused: not a file this app can read', refused('not json')?.code === 'bad_lists' && /could not be read/.test(refused('not json').message));
-ok('refused: some other JSON', /not a program file for this app/.test(refused({ kind: 'something' })?.message ?? ''));
-ok('refused: a backup of the logs, and it says which button that is for',
-  /backup of your logs/.test(refused({ sessions: [], block: null })?.message ?? ''));
-ok('refused: a program file with no programs in it', /no workouts/.test(refused({ ...FIXTURE, programs: {} })?.message ?? ''));
 ok('refused: a lift this app does not have, said in words',
   /workout 1, superset 1: this app has no lift called "moon_press"/.test(refused(withGrind((g) => { g.workouts[0].pairs[0][1] = 'moon_press'; }))?.message ?? ''));
 ok('refused: a missing workout', /workout 3 is missing/.test(refused(withGrind((g) => { g.workouts.splice(2, 1); }))?.message ?? ''));
@@ -166,24 +157,11 @@ ok('refused: a superset of one lift', /a superset is two lifts/.test(refused(wit
 ok('refused: sets that are not a number', /sets should be a whole number/.test(refused(withGrind((g) => { g.workouts[0].pairs[0][2] = 'lots'; }))?.message ?? ''));
 ok('refused: a missing Shred day', /week 6, day 6 is missing/.test(refused(withShred((s) => { s.days.pop(); }))?.message ?? ''));
 ok('refused: reps that are not a range', /reps should look like 9-11/.test(refused(withShred((s) => { s.days[0].rows[0][2] = 'ten'; }))?.message ?? ''));
-ok('every refusal is a 400 a screen can show', refused({ kind: 'x' })?.status === 400);
 
-// Without the file there are rules and a schedule, but no cards.
-const none = bare();
-ok('no lists: Today says so instead of showing cards', rxDay(none, 'grind', '2026-12-14').loaded === false
-  && rxDay(none, 'grind', '2026-12-14').slots === undefined);
-ok('no lists: the Plan page still has the rules and the rep table',
-  rxPlan(none, 'grind').loaded === false && rxPlan(none, 'grind').how.length >= 8
-  && rxPlan(none, 'grind').weeks[1].days[0].reps === '3–6' && rxPlan(none, 'grind').weeks[0].days[0].items.length === 0);
-ok('no lists: Progress says so', rxProgress(none, 'shred', '2026-12-14').loaded === false && rxProgress(none, 'shred', '2026-12-14').sections.length === 0);
-ok('no lists: nothing can be logged, finished or swapped',
-  [() => rxLogSet(none, { program: 'grind', week: 1, n: 1, key: liftKey('incline_bench'), weight: 100, reps: 9 }),
-    () => rxSwapList(none, { program: 'grind', week: 1, n: 1, slot: liftKey('incline_bench') }),
-    () => rxSwapAction(none, { program: 'grind', week: 1, n: 1, slot: liftKey('incline_bench'), action: 'later' })]
-    .every((fn) => throws(fn)?.status === 409 && throws(fn)?.code === 'no_lists'));
-ok('one program loaded does not load the other',
-  rxDay({ ...bare(), programs: { shred: lists.shred } }, 'grind', '2026-12-14').loaded === false
-  && rxDay({ ...bare(), programs: { shred: lists.shred } }, 'shred', '2026-12-14').loaded === true);
+// With nothing handed in, the engine runs on the app's own workouts.
+ok('the app\'s own workouts are there without loading anything',
+  rxDay(bare(), 'grind', '2026-12-14').slots.length > 0 && rxDay(bare(), 'shred', '2026-12-14').slots.length > 0
+  && rxPlan(bare(), 'grind').weeks[0].days[0].items.length > 0 && rxProgress(bare(), 'shred', '2026-12-14').sections.length === 6);
 
 // ============================================================== the maths
 console.log('\n--- weights, estimates and the drop ---');
@@ -244,7 +222,7 @@ console.log('\n--- Daily Grind: a first workout ---');
 
 const d1 = '2026-12-14';
 let day = rxDay(snap, 'grind', d1);
-ok('a fresh start is week 1, workout 1', day.loaded === true && day.week === 1 && day.n === 1 && day.label === 'Week 1 · Workout 1');
+ok('a fresh start is week 1, workout 1', day.week === 1 && day.n === 1 && day.label === 'Week 1 · Workout 1');
 ok('8-10 reps, no technique in week 1', day.head.reps === '8–10' && day.head.tech === 'none');
 ok('cards are numbered as supersets', day.slots.map((s) => s.tag).join() === '1A,1B,2A,2B,3A,3B,4A,4B,5A,5B,6A,6B');
 ok('each card knows its partner', card(day, 'incline_bench').partner.tag === '1B' && card(day, 'bb_shrug').partner.name === 'Incline bench press');
@@ -548,7 +526,7 @@ ok('the hex bar is offered for the deadlift, and flagged', opt('hex_bar_deadlift
 console.log('\n--- the Plan and Progress pages ---');
 
 const gp = rxPlan(fresh(), 'grind'), sp = rxPlan(fresh(), 'shred');
-ok('Plan: five weeks of five, six weeks of six', gp.loaded && sp.loaded && gp.weeks.length === 5 && gp.weeks[0].days.length === 5
+ok('Plan: five weeks of five, six weeks of six', gp.weeks.length === 5 && gp.weeks[0].days.length === 5
   && sp.weeks.length === 6 && sp.weeks[5].days.length === 6);
 ok('Plan: Daily Grind tags are 1A 1B', gp.weeks[0].days[0].items.slice(0, 2).map((i) => i.tag).join() === '1A,1B');
 ok('Plan: each cell knows its reps and technique', gp.weeks[1].days[0].reps === '3–6' && gp.weeks[1].days[0].tech === 'drop');
@@ -561,7 +539,7 @@ ok('Plan: the file\'s own notes follow the app\'s', gp.gaps.at(-1) === 'A line f
 ok('Plan: Daily Grind keeps Jim\'s reasons', gp.why.length === 4);
 
 const pr = rxProgress(snap, 'shred', '2027-01-06');
-ok('Progress: nothing finished yet is said plainly', pr.loaded && pr.everDone === 0 && pr.total === 36 && pr.nextLabel === 'Week 1 · Day 1');
+ok('Progress: nothing finished yet is said plainly', pr.everDone === 0 && pr.total === 36 && pr.nextLabel === 'Week 1 · Day 1');
 ok('Progress: one section per day of the week, named by body part', pr.sections.length === 6 && pr.sections[1].title === 'Day 2 · Shoulders, legs, calves');
 
 console.log(`\nrx: ${pass}/${pass + fail} pass`);

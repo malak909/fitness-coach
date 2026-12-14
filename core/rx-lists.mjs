@@ -1,45 +1,20 @@
-// The exercise lists for Daily Grind and Shortcut to Shred are not in this
-// app's code, on purpose.
+// The checks the workouts of Daily Grind and Shortcut to Shred must pass
+// before the engine will use them. The workouts are in core/rx-builtin.mjs:
 //
-// The rules of both programs come from Jim Stoppani's free articles, and they
-// are here (core/grind.mjs, core/shred.mjs). Which exercise goes on which day,
-// in what order, for how many sets, comes from the paid members' area. This
-// app's code and web page are public, so those lists stay out of both: they
-// live in one file on your own device, and the app reads them from there.
-//
-//   Plan tab → Program → Daily Grind (or Shortcut to Shred) → Load the program file
-//
-// Once loaded, the lists are saved with your logs (and travel with a backup),
-// so it is one step per device.
-//
-// The file:
-//
-//   {
-//     "app": "fitness-coach", "kind": "program-lists", "version": 1,
-//     "programs": {
-//       "grind": {
-//         "workouts": [ { "n": 1, "pairs": [ [A, B, sets], ... ] }, ... five of them ],
-//         "notes":    { "<lift id>": "a line for that lift's card" },
-//         "gaps":     [ "a line for the Plan page" ]
-//       },
-//       "shred": {
-//         "days": [ { "week": 1, "day": 1, "rows": [ [lift, sets, "9-11"], ... ] }, ... 36 of them ],
-//         "notes": {}, "gaps": []
-//       }
-//     }
-//   }
+//   grind: { workouts: [ { n: 1, pairs: [ [A, B, sets], ... ] }, ... five of them ],
+//            notes: { "<lift id>": "a line for that lift's card" },
+//            gaps:  [ "a line for the Plan page" ] }
+//   shred: { days: [ { week: 1, day: 1, rows: [ [lift, sets, "9-11"], ... ] }, ... 36 of them ],
+//            notes: {}, gaps: [] }
 //
 // A lift is its id from core/lifts.mjs ("bench_press"), or [id, "the name as
 // the program writes it"] where the program's wording differs. A Shred row can
-// carry that name as a fourth item. Either program can be left out.
+// carry that name as a fourth item.
 //
-// This module is the checking both programs share. Every message it throws is
-// one a person can act on, because the person loading a file is not a
-// programmer and the file may be an old or a hand-edited one.
+// Each message names the workout and the line, so a slip made while editing
+// the lists is found by the tests and is quick to put right.
 
 import { LIFTS } from './lifts.mjs';
-
-export const LISTS_KIND = 'program-lists';
 
 export const badLists = (message) => Object.assign(new Error(message), { status: 400, code: 'bad_lists' });
 
@@ -49,7 +24,7 @@ const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 export function liftRef(x, where) {
   const id = Array.isArray(x) ? x[0] : x;
   if (typeof id !== 'string' || !LIFTS[id]) {
-    throw badLists(`${where}: this app has no lift called "${String(id)}". The file may be for a newer version of the app.`);
+    throw badLists(`${where}: this app has no lift called "${String(id)}". Lift ids are in core/lifts.mjs.`);
   }
   const as = Array.isArray(x) ? text(x[1], 80) : '';
   return { lift: id, as: as || null };

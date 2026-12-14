@@ -1,10 +1,7 @@
-// Jim Stoppani's "Shortcut to Shred": the rules of the program, from the free
-// overview article on jimstoppani.com.
+// Jim Stoppani's "Shortcut to Shred": the rules of the program.
 //
-// The exercise lists are NOT here. Which lifts make up each day comes from the
-// paid members' area, and this code is public, so they are read from a file on
-// your own device instead (see core/rx-lists.mjs). Everything in this file is
-// the method, which the free article gives:
+// Which lifts make up each day is in core/rx-builtin.mjs. Everything in this
+// file is the method:
 //
 //   - Six weeks, six workouts a week, in two three-week phases.
 //   - A three-day split done twice a week. Days 1 and 4: chest, triceps, abs.
@@ -174,7 +171,6 @@ export const SHRED = {
       'The cardio minutes are not logged, and neither are the reps you get after a pause or a drop. '
         + 'A set is the weight and the reps to the first failure.',
     ],
-    source: 'Jim Stoppani, PhD, jimstoppani.com: the Shortcut to Shred overview article. '
-      + 'The exercise lists are from the members\' area and are loaded from your own file.',
+    source: 'Jim Stoppani, PhD, jimstoppani.com: Shortcut to Shred.',
   },
 };

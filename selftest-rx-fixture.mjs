@@ -1,11 +1,11 @@
-// A made-up program file, in the right shape, for the tests.
+// Made-up workouts, in the same shape as core/rx-builtin.mjs, for the tests.
 //
-// These are NOT Jim Stoppani's workouts. The real exercise lists for Daily
-// Grind and Shortcut to Shred come from the paid members' area and are never
-// in this repository (see core/rx-lists.mjs). The tests only need lists that
-// exercise every path: supersets, a superset with fewer sets, a lift written
-// under another name, a note on a card, a bodyweight lift, odd rep ranges on a
-// few rows, a set count that differs one week.
+// These are NOT the programs' real workouts, on purpose: the tests in
+// selftest-rx.mjs are about the rules, and should not change when a workout
+// does. They only need lists that exercise every path: supersets, a superset
+// with fewer sets, a lift written under another name, a note on a card, a
+// bodyweight lift, odd rep ranges on a few rows, a set count that differs one
+// week.
 
 const GRIND = {
   workouts: [
@@ -93,12 +93,6 @@ for (let week = 1; week <= 6; week++) {
 }
 
 export const FIXTURE = {
-  app: 'fitness-coach',
-  kind: 'program-lists',
-  version: 1,
-  note: 'Made-up workouts for the tests. Not a real program.',
-  programs: {
-    grind: GRIND,
-    shred: { days, notes: {}, gaps: [] },
-  },
+  grind: GRIND,
+  shred: { days, notes: {}, gaps: [] },
 };

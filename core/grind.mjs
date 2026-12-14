@@ -1,10 +1,7 @@
-// Jim Stoppani's "Daily Grind", gym version: the rules of the program, from
-// the free overview article on jimstoppani.com.
+// Jim Stoppani's "Daily Grind", gym version: the rules of the program.
 //
-// The exercise lists are NOT here. Which lifts make up each workout comes from
-// the paid members' area, and this code is public, so they are read from a
-// file on your own device instead (see core/rx-lists.mjs). Everything in this
-// file is the method, which the free article gives:
+// Which lifts make up each workout is in core/rx-builtin.mjs. Everything in
+// this file is the method:
 //
 //   - Five weeks. Five full-body workouts a week, back to back, then two days
 //     of active rest.
@@ -188,7 +185,6 @@ export const GRIND = {
       'It does not tie workouts to weekdays, so the app serves the next workout whenever you show up.',
       'The reps you get after a rest-pause or a drop are not logged. A set is the weight and the reps to the first failure.',
     ],
-    source: 'Jim Stoppani, PhD, jimstoppani.com: the Daily Grind overview article (gym version). '
-      + 'The exercise lists are from the members\' area and are loaded from your own file.',
+    source: 'Jim Stoppani, PhD, jimstoppani.com: Daily Grind, gym version.',
   },
 };

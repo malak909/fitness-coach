@@ -23,11 +23,9 @@
 // What carries over from the other programs, deliberately: the pain rails
 // (4-5 lighten or swap, 6+ stop), the gym profile, and "can't do this".
 //
-// The exercise lists themselves are not in this app's code: they are read
-// from `snap.programs`, which is filled from a file on the user's own device
-// (core/rx-lists.mjs says why). A program whose lists have not been loaded
-// still has its rules, its Plan page and its place in the schedule; it has no
-// cards until the file is loaded.
+// The workouts themselves (which lifts, what order, how many sets) are in
+// core/rx-builtin.mjs, checked once when this file loads. The rules that turn
+// them into a day's work are in core/grind.mjs and core/shred.mjs.
 //
 // Keys: a session is `<prefix><week>_<n>` ("grind_2_3"). A set is saved under
 // its lift's key ("lift_bench_press") whichever program it was done in. What
@@ -37,7 +35,7 @@
 import { GRIND } from './grind.mjs';
 import { SHRED } from './shred.mjs';
 import { LIFTS, liftOf, liftOtherKey, swapCandidates, LIFT_NOTES } from './lifts.mjs';
-import { LISTS_KIND, badLists } from './rx-lists.mjs';
+import { BUILTIN_LISTS } from './rx-builtin.mjs';
 import { WARMUP, COOLDOWN } from './plan.mjs';
 import { equipOf, todayISO } from './engine.mjs';
 import { convertLoad, dumbbellToBar } from './swaps.mjs';
@@ -63,44 +61,28 @@ export function rxProgram(id) {
 
 // ---------------------------------------------------------------- the lists
 
-/** A program's exercise lists as loaded on this device, or null. */
-const listsOf = (snap, p) => snap?.programs?.[p.id] ?? null;
-
-const noLists = (p) => Object.assign(
-  new Error(`${p.name}'s workouts are not on this device yet. Load the program file first.`),
-  { status: 409, code: 'no_lists' },
-);
-
-/** Which programs have their lists on this device: { grind: true, shred: false }. */
-export function rxListsStatus(snap) {
-  return Object.fromEntries(Object.values(RX).map((p) => [p.id, !!listsOf(snap, p)]));
-}
-
 /**
- * Read a program file (see core/rx-lists.mjs for its shape) and return the
- * lists it holds, checked and in the engine's shape: { grind?, shred? }, for
- * the caller to store. Throws with a message a person can act on.
+ * Check raw lists (the shape in core/rx-builtin.mjs) and put them in the
+ * shape the engine works with: { grind, shred }. Throws, naming the line, if a
+ * lift is unknown or a set count or rep range makes no sense.
  */
-export function rxReadLists(doc) {
-  let d = doc;
-  if (typeof d === 'string') {
-    try { d = JSON.parse(d); } catch { throw badLists('That file is not a program file: it could not be read.'); }
-  }
-  if (!d || typeof d !== 'object' || d.kind !== LISTS_KIND || !d.programs || typeof d.programs !== 'object') {
-    throw badLists(d && typeof d === 'object' && 'sessions' in d
-      ? 'That is a backup of your logs, not a program file. Use "Import backup" for it.'
-      : 'That file is not a program file for this app.');
-  }
+export function rxCheckLists(raw) {
   const out = {};
   for (const p of Object.values(RX)) {
-    if (d.programs[p.id] != null) out[p.id] = p.readLists(d.programs[p.id]);
+    if (raw?.[p.id] != null) out[p.id] = p.readLists(raw[p.id]);
   }
-  if (!Object.keys(out).length) throw badLists('That program file has no workouts for Daily Grind or Shortcut to Shred in it.');
   return out;
 }
 
-/** The names of the programs a set of lists covers, for saying what was loaded. */
-export const rxListNames = (lists) => Object.keys(lists ?? {}).filter((id) => RX[id]).map((id) => RX[id].name);
+// The app's own workouts. A mistake in them stops the app at start-up, where
+// the tests catch it, rather than on the gym floor.
+const BUILT = rxCheckLists(BUILTIN_LISTS);
+
+/**
+ * A program's workouts. `snap.testLists` exists for the tests alone, which run
+ * the engine on made-up workouts so that they check the rules, not the lists.
+ */
+const listsOf = (snap, p) => snap?.testLists?.[p.id] ?? BUILT[p.id];
 
 // ------------------------------------------------------------------ position
 
@@ -290,7 +272,6 @@ const flagOf = (lift) => (lift?.caution ? (FLAGS.find(([re]) => re.test(lift.cau
  */
 export function rxSlots(snap, p, week, n, dateISO) {
   const lists = listsOf(snap, p);
-  if (!lists) throw noLists(p);
   const sessionKey = rxSessionKey(p, week, n);
   const mods = (snap.custom ?? [])
     .filter((c) => c.session_key === sessionKey && c.date === dateISO)
@@ -535,8 +516,6 @@ export function rxSwapAction(snap, input) {
  */
 export function rxDay(snap, programId, dateISO = todayISO(), pick = null) {
   const p = rxProgram(programId);
-  // No lists on this device: there is nothing to show but how to load them.
-  if (!listsOf(snap, p)) return { program: p.id, name: p.name, unit: p.unit, loaded: false };
   const equipment = equipOf(snap);
   const here = whereAmI(snap, p);
 
@@ -631,7 +610,6 @@ export function rxDay(snap, programId, dateISO = todayISO(), pick = null) {
     program: p.id,
     name: p.name,
     unit: p.unit,
-    loaded: true,
     supersets: !!p.supersets,
     weeks: p.weeks,
     perWeek: p.perWeek,
@@ -890,8 +868,8 @@ export function rxEndWorkout(snap, input = {}) {
 // --------------------------------------------------------------- plan, progress
 
 /**
- * The program as a reference page: how it runs, the rep scheme, and (when the
- * lists are on this device) every workout written out. `loaded` says which.
+ * The program as a reference page: how it runs, the rep scheme, and every
+ * workout written out.
  */
 export function rxPlan(snap, programId) {
   const p = rxProgram(programId);
@@ -901,7 +879,7 @@ export function rxPlan(snap, programId) {
     const days = [];
     for (let n = 1; n <= p.perWeek; n++) {
       const head = p.headline(week, n);
-      const base = lists ? p.slots(lists, week, n) : [];
+      const base = p.slots(lists, week, n);
       // Tags as the program numbers them: 1A 1B for supersets, 1 2 3 for the rest.
       const items = base.map((b, i) => {
         const l = LIFTS[b.lift];
@@ -926,10 +904,9 @@ export function rxPlan(snap, programId) {
     supersets: !!p.supersets,
     weeksCount: p.weeks,
     perWeek: p.perWeek,
-    loaded: !!lists,
     ...p.plan,
-    // What the list file itself says about the lists, after the app's own notes.
-    gaps: [...p.plan.gaps, ...(lists?.gaps ?? [])],
+    // What the lists say about themselves, after the program's own notes.
+    gaps: [...p.plan.gaps, ...(lists.gaps ?? [])],
     liftNotes: LIFT_NOTES,
     weeks,
   };
@@ -949,7 +926,7 @@ export function rxProgress(snap, programId, dateISO = todayISO()) {
   })();
   const lists = listsOf(snap, p);
   const sections = [];
-  for (let n = 1; lists && n <= p.perWeek; n++) {
+  for (let n = 1; n <= p.perWeek; n++) {
     const head = p.headline(here.next.week, n);
     const lifts = p.slots(lists, here.next.week, n).map((b) => {
       const l = LIFTS[b.lift];
@@ -971,7 +948,6 @@ export function rxProgress(snap, programId, dateISO = todayISO()) {
     program: p.id,
     name: p.name,
     unit: p.unit,
-    loaded: !!lists,
     week: here.next.week,
     weeks: p.weeks,
     next: here.next,

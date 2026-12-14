@@ -17,7 +17,6 @@ import { ffeDay, ffeLogSet, ffeEndWorkout, ffeSwapList, ffeSwapAction } from './
 import { isOtherProgramKey } from './core/programs.mjs';
 import {
   rxDay, rxLogSet, rxEndWorkout, rxSwapList, rxSwapAction, rxPlan, rxProgress, rxWhere,
-  rxReadLists, rxListsStatus, rxListNames,
 } from './core/rx-engine.mjs';
 import {
   weeklyReview, scoreGoals, runGate, blockReview, attendance, liftsForWeek, exerciseProgress,
@@ -72,7 +71,7 @@ const ffeSnapOf = (d) => d;
  * Daily Grind and Shortcut to Shred read the whole document too: they share
  * lifts, so a bench press logged in one is history for the other.
  */
-const rxSnapOf = (d) => ({ ...d, custom: d.custom ?? [], programs: d.programs ?? {} });
+const rxSnapOf = (d) => ({ ...d, custom: d.custom ?? [] });
 
 /** After a finished workout's sets change: work its next-time weights out again. */
 function rxRedecide(d, session) {
@@ -588,18 +587,6 @@ const routes = {
   // No block required: open the app, get the next workout in week order.
 
   'GET /api/rx/plan': async (_b, params) => rxPlan(rxSnapOf(await doc()), params?.get('program')),
-
-  // The exercise lists are not in the app: they are loaded from the user's
-  // own program file and kept in the document with the logs.
-  'GET /api/rx/lists': async () => ({ loaded: rxListsStatus(rxSnapOf(await doc())) }),
-
-  'POST /api/rx/lists': async (body) => {
-    const lists = rxReadLists(body?.doc);
-    const d = await doc();
-    d.programs = { ...(d.programs ?? {}), ...lists };
-    await store.save();
-    return { ok: true, names: rxListNames(lists), loaded: rxListsStatus(rxSnapOf(d)) };
-  },
 
   'GET /api/rx/day': async (_b, params) =>
     rxDay(rxSnapOf(await doc()), params?.get('program'), params?.get('date') || todayISO(),

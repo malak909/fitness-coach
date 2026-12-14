@@ -21,7 +21,6 @@ import { ffeDay, ffeLogSet, ffeEndWorkout, ffeSwapList, ffeSwapAction } from './
 import { isOtherProgramKey } from './core/programs.mjs';
 import {
   rxDay, rxLogSet, rxEndWorkout, rxSwapList, rxSwapAction, rxPlan, rxProgress, rxWhere,
-  rxReadLists, rxListsStatus, rxListNames,
 } from './core/rx-engine.mjs';
 import {
   weeklyReview, scoreGoals, runGate, blockReview, attendance, liftsForWeek, exerciseProgress,
@@ -94,24 +93,11 @@ function fullSnapshot() {
     tests: q.testsInBlock.all(block.id),
     states: q.statesInBlock.all(block.id),
     custom: q.customInBlock.all(block.id),
-    // Exercise lists loaded from the user's own program file.
-    programs: storedPrograms(),
     // The gym profile. Without this the engine falls back to a generic gym and
     // the equipment settings would be write-only — stored, read back by the
     // settings screen, and ignored by every loading call.
     settings: { equipment: storedEquipment() },
   };
-}
-
-/**
- * The exercise lists loaded from a program file (core/rx-lists.mjs). They are
- * not part of the app, so they are kept in settings, beside the logs.
- */
-function storedPrograms() {
-  try {
-    const v = JSON.parse(setting('program_lists', '{}'));
-    return v && typeof v === 'object' ? v : {};
-  } catch { return {}; }
 }
 
 /** The saved equipment profile, normalized. Bad JSON falls back to defaults. */
@@ -569,17 +555,8 @@ const routes = {
   // ---- Daily Grind and Shortcut to Shred -------------------------------
   // One set of routes for both, told apart by ?program= (or body.program).
 
-  // The plan and the lists need no block: neither is tied to a start date.
-  'GET /api/rx/plan': (_b, url) => rxPlan({ programs: storedPrograms() }, url.searchParams.get('program')),
-
-  'GET /api/rx/lists': () => ({ loaded: rxListsStatus({ programs: storedPrograms() }) }),
-
-  'POST /api/rx/lists': (body) => {
-    const lists = rxReadLists(body?.doc);
-    const all = { ...storedPrograms(), ...lists };
-    putSetting('program_lists', JSON.stringify(all));
-    return { ok: true, names: rxListNames(lists), loaded: rxListsStatus({ programs: all }) };
-  },
+  // The plan needs no block: it is not tied to a start date.
+  'GET /api/rx/plan': (_b, url) => rxPlan({}, url.searchParams.get('program')),
 
   'GET /api/rx/day': (_b, url) => rxDay(
     fullSnapshot(), url.searchParams.get('program'), url.searchParams.get('date') || todayISO(),

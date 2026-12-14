@@ -189,20 +189,8 @@ set. The last set of every exercise goes to failure, pauses for 15–20 seconds
 of running in place, goes to failure again, then drops 20–30% and goes once
 more.
 
-**The exercise lists are not in this repository.** The rules of both programs
-are in Jim Stoppani's free overview articles, and they are in the code. Which
-exercise goes on which day, in what order, for how many sets, is from the paid
-members' area, and this code and its web page are public. So those lists live
-in one file on your own device (`Stoppani programs (private).json`), and the
-app reads them from there:
-
-1. Plan tab → Program → Daily Grind (or Shortcut to Shred).
-2. **Load the program file**, and pick the file.
-
-That is once per device. The lists are then saved with your logs and travel
-with a backup. Until the file is loaded, the program shows its rules and its
-rep table, and how to load the file. The file's format is at the top of
-`core/rx-lists.mjs`; it names lifts by their ids in `core/lifts.mjs`.
+The workouts themselves (which lifts, in what order, for how many sets) are in
+`core/rx-builtin.mjs`, so both programs are ready the moment you pick them.
 
 What the cards add is what these programs make you work out for yourself:
 
@@ -367,8 +355,9 @@ calendar your running is.
 | `core/swaps.mjs` | the "can't do this" list for Full, Fast, Extended and the 8-week block, and the rule for each replacement's starting weight |
 | `core/programs.mjs` | the programs the app knows, and how each one's rows are told apart in the shared store |
 | `core/lifts.mjs` | every lift Daily Grind and Shortcut to Shred use, plus the ones that can stand in for them, grouped by the job they do |
-| `core/grind.mjs`, `core/shred.mjs` | the rules of those two programs: rep schemes, techniques, how each runs. Not their exercise lists |
-| `core/rx-lists.mjs` | why the exercise lists are not in the code, the format of the file that carries them, and the checks a loaded file must pass |
+| `core/grind.mjs`, `core/shred.mjs` | the rules of those two programs: rep schemes, techniques, how each runs |
+| `core/rx-builtin.mjs` | the workouts of those two programs: which lifts, in what order, for how many sets |
+| `core/rx-lists.mjs` | the checks those workouts must pass before the engine uses them |
 | `core/rx-engine.mjs` | their engine: the day's cards, the weight when the reps change, finish, "can't do this" |
 | `core/rx-load.mjs` | what one of their cards says about its weight: the plate call, the drop-set weight, the last set |
 | `app/rx-view.js` | their Today, Plan and Progress |
@@ -398,8 +387,8 @@ calendar your running is.
 | `selftest-logging.mjs` | `node selftest-logging.mjs` — warm-ups stay out of the rules, previous sets, progress |
 | `selftest-equipment.mjs` | `node selftest-equipment.mjs` — 64 assertions: the gym profile changes the calls, an empty one changes nothing, and the leg press is called per side |
 | `selftest-swaps.mjs` | `node selftest-swaps.mjs` — 133 assertions: the swap list, each replacement's starting weight, the planned lift keeping its own numbers, and the 20–30% drop |
-| `selftest-rx.mjs` | `node selftest-rx.mjs` — 219 assertions on Daily Grind and Shortcut to Shred: the rules, the program file, estimates, the drop, the schedule, swaps. Run on made-up workouts (`selftest-rx-fixture.mjs`) |
-| `private/` | git-ignored: your program file and a local check of it. Never published |
+| `selftest-rx.mjs` | `node selftest-rx.mjs` — 208 assertions on the Daily Grind and Shortcut to Shred engine: the rules, estimates, the drop, the schedule, swaps. Run on made-up workouts (`selftest-rx-fixture.mjs`), so they do not change when a workout does |
+| `selftest-lists.mjs` | `node selftest-lists.mjs` — 201 assertions on the two programs' real workouts (`core/rx-builtin.mjs`) and the engine run on them |
 | `data/coach.db` | PC data. Git-ignored. **Testing the PC server? Point it at a throwaway file with `COACH_DB=path` — that is the only variable `db.mjs` reads, and any other name silently writes here.** |
 
 ## Can't do this: a swap for today
