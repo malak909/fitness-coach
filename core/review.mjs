@@ -29,7 +29,7 @@ import { sessionExercises, lookupExercise } from './engine.mjs';
 import { liftOf } from './lifts.mjs';
 import { pairByKey } from './ffe.mjs';
 import { SESSIONS, SESSIONS_PER_WEEK } from './plan.mjs';
-import { PROGRAMS } from './programs.mjs';
+import { programName as nameOfProgram } from './programs.mjs';
 import { historyLine, whenLine } from './history.mjs';
 import { cardioWeek } from './cardio.mjs';
 
@@ -59,7 +59,7 @@ const shortDate = (iso) => { const [, m, d] = iso.split('-').map(Number); return
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 const lower = (s) => (s ? s.charAt(0).toLowerCase() + s.slice(1) : '');
 const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : '');
-const programName = (id) => PROGRAMS.find((p) => p.id === id)?.name ?? id;
+const programName = (id) => nameOfProgram(id);
 
 const AREAS = [['pain_back', 'lower back'], ['pain_hip', 'hip'], ['pain_shoulder', 'shoulder']];
 function painOf(row) {
@@ -105,8 +105,9 @@ export function describe(snap, s) {
     if (at) {
       const p = rxProgram(at.program);
       return {
-        program: at.program, title: `Week ${at.week} · ${p.unit} ${at.n}`,
-        short: `Week ${at.week} · ${p.unit} ${at.n}`,
+        // A program with no weeks to it (one built in the app) is just "Workout 2".
+        program: at.program, title: p.weeks === 1 ? `${p.unit} ${at.n}` : `Week ${at.week} · ${p.unit} ${at.n}`,
+        short: p.weeks === 1 ? `${p.unit} ${at.n}` : `Week ${at.week} · ${p.unit} ${at.n}`,
         slots: rxSlots(snap, p, at.week, at.n, s.date).map((sl) => ({ key: sl.key, short: sl.name, name: sl.name, said: lower(sl.name) })),
         end: { route: '/api/rx/end', body: { program: at.program, week: at.week, n: at.n, date: s.date } },
       };

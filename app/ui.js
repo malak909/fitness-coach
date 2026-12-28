@@ -13,8 +13,11 @@ import { plateCalcCard } from './calc.js';
 import { mountReview, reviewCard } from './review-view.js';
 import { mountFlow, resetFlow } from './flow.js';
 import { mountCardio, resetCardio } from './cardio.js';
-import { mountPrograms, viewPrograms } from './programs-view.js';
+import { mountPrograms, viewPrograms, closeProgramMenu } from './programs-view.js';
 import { mountProgress, progressSection, resetProgress } from './progress-view.js';
+import { mountOwn, building, builderView, ownRows, addCard, resetOwn } from './own-view.js';
+import { useOwn } from './core/own.mjs';
+import { programName } from './core/programs.mjs';
 import { swapReference } from './core/reference.mjs';
 import { GYM_MACHINES } from './core/gym.mjs';
 import { BUILD } from './build-info.js';
@@ -115,6 +118,8 @@ async function render(force) {
       const s = await api('/api/settings');
       // A value this build does not know (saved by a newer one) falls back
       // to the default rather than to a blank page.
+      // Programs built in the app have to exist before one can be the program.
+      useOwn(s.ownPrograms ?? []);
       state.program = isKnownProgram(s.program) ? s.program : 'ffe';
       state.equip = state.equip ?? s.equipment;
     } catch { state.program = 'ffe'; }
@@ -1281,7 +1286,7 @@ function applyProgramTabs() {
 // Reference is for looking things up: after the calculator come the lists
 // (what to do instead), then the program's own rules and workouts.
 function referenceExtras(wrap, programId) {
-  setTopbar('Reference', `${PROGRAMS.find((p) => p.id === programId)?.name ?? ''} · look things up`);
+  setTopbar('Reference', `${programName(programId)} · look things up`);
   const cards = [gymMachinesCard(), swapReferenceCard(programId)].filter(Boolean);
   const calc = wrap.firstElementChild;
   if (calc) calc.after(...cards); else wrap.prepend(...cards);
@@ -1330,7 +1335,7 @@ function swapReferenceCard(programId) {
 // differently per program, so flipping back and forth loses nothing.
 async function switchProgram(id) {
   if (state.program === id) return;
-  const p = PROGRAMS.find((x) => x.id === id) ?? { id, name: id };
+  const p = { id, name: programName(id) };
   try {
     await api('/api/settings', { program: id }, 'POST');
     state.program = id; state.tab = 'today'; state._ffeTab = null; state.day = null;
@@ -1860,7 +1865,22 @@ async function boot() {
 const equipment = () => state.equip;
 mountFlow({ el, collapsible });
 mountCardio({ el, api, toast, render });
-mountPrograms({ el, api, toast, render, setTopbar, program: () => state.program, switchProgram });
+mountPrograms({
+  el, api, toast, render, setTopbar, program: () => state.program, switchProgram,
+  // The ones built in the app sit in the same list, and the builder opens in this tab.
+  extras: (s) => ownRows(s.ownPrograms ?? []),
+  addCards: () => [addCard()],
+  building, builder: builderView,
+});
+mountOwn({
+  el, api, toast, render, program: () => state.program, switchProgram,
+  // After one is saved or deleted: if the program that was on is gone, fall back to the one the API chose.
+  afterChange: async (program) => {
+    closeProgramMenu();
+    if (program && program !== state.program) { state.program = program; resetFlow(); applyProgramTabs(); }
+    render(true);
+  },
+});
 mountProgress({ el, api });
 mountFfe({ el, api, toast, render, collapsible, setTopbar, equipment });
 mountBlock({ el, api, toast, render, collapsible, setTopbar, dayQuery, equipment });

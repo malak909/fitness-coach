@@ -665,10 +665,10 @@ export async function viewFfeProgress() {
   } catch { /* no data yet */ }
 
   wrap.append(el('div', { class: 'card' }, [
-    el('h2', { text: doneCount ? `${doneCount} workout${doneCount === 1 ? '' : 's'} logged` : 'Nothing logged yet' }),
+    el('h2', { text: doneCount ? `${doneCount} workout${doneCount === 1 ? '' : 's'} logged` : 'No finished workout yet' }),
     el('p', { class: 'small muted', text: doneCount
       ? `${weekCount} in the last seven days · next up: workout ${day.workout}.`
-      : 'Progress shows up here after the first workout.' }),
+      : 'Where each weight stands shows up here once a workout is finished.' }),
   ]));
 
   // Current weights, per workout, with the standing decision — read from the

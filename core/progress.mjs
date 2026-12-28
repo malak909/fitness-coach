@@ -11,9 +11,9 @@
 import { working, asSets, describe, nameOfKey, bestOf } from './review.mjs';
 import { historyLine, whenLine } from './history.mjs';
 import { cardioHead, cardioSub, runSeries, minutesOf, dayLabel } from './cardio.mjs';
-import { PROGRAMS } from './programs.mjs';
+import { allPrograms } from './programs.mjs';
 
-const programName = (id) => PROGRAMS.find((p) => p.id === id)?.name ?? null;
+const programName = (id) => allPrograms().find((p) => p.id === id)?.name ?? null;
 const byDateDesc = (a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : (b.id ?? 0) - (a.id ?? 0));
 const byDateAsc = (a, b) => -byDateDesc(a, b);
 const fmt = (n) => (Number.isInteger(n) ? String(n) : String(Math.round(n * 10) / 10));

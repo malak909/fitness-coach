@@ -189,8 +189,10 @@ function slotItem(program, day, slot) {
     // A superset: A, then B with no rest, then rest before the next round.
     group: paired ? `ss${slot.group}` : null,
     groupLabel: paired ? `Superset ${slot.group}` : null,
-    restSec: paired ? (slot.pos === 'A' ? 0 : 45) : 60,
-    restWord: paired ? 'Rest · 30 to 60 seconds' : 'Cardio · 1 minute, then the next set',
+    // Shortcut to Shred fills the minute between sets with cardio; a program
+    // built in the app is plain straight sets.
+    restSec: paired ? (slot.pos === 'A' ? 0 : 45) : (program === 'shred' ? 60 : 90),
+    restWord: paired ? 'Rest · 30 to 60 seconds' : program === 'shred' ? 'Cardio · 1 minute, then the next set' : 'Rest · about 90 seconds',
     lastLine: last ? `${last.weight != null ? fmt(last.weight) + ' lb × ' : ''}${fmt(last.reps)}${last.weight == null ? ' reps' : ''}` : null,
     coach: d.coach,
     loadText: slot.breakdown?.plain ?? (w != null ? `${fmt(w)} lb` : slot.load === 'bw' ? 'Bodyweight' : null),
@@ -235,7 +237,8 @@ function switcher(program, day) {
       onclick: () => go(day.week, n),
     }));
   }
-  return el('div', { class: 'card tight' }, [row('Week', weeks), row(day.unit, days)]);
+  // A program with no weeks to it (one built in the app) has only its workouts.
+  return el('div', { class: 'card tight' }, day.weeks > 1 ? [row('Week', weeks), row(day.unit, days)] : [row(day.unit, days)]);
 }
 
 function liftCard(program, day, slot) {
@@ -304,7 +307,7 @@ function liftCard(program, day, slot) {
   }
 
   // The dose, and what comes straight after a set.
-  const then = slot.group == null ? '1 min of cardio after each set'
+  const then = slot.group == null ? (program === 'shred' ? '1 min of cardio after each set' : 'rest about 90 sec')
     : slot.pos === 'A' ? `then straight to ${slot.partner?.tag ?? 'B'}`
     : 'then rest 30–60 sec';
   card.append(el('div', { class: 'small', style: 'margin-top:4px', text:
@@ -529,8 +532,11 @@ export async function viewRxPlan(program, topCard) {
     ...p.how.map(line),
   ]);
 
-  card.append(sub('The reps, week by week'));
-  card.append(schemeTable(p));
+  // A program built in the app has no weeks: its reps are on each exercise below.
+  if (p.weeksCount > 1) {
+    card.append(sub('The reps, week by week'));
+    card.append(schemeTable(p));
+  }
 
   if (p.why?.length) {
     card.append(sub('Why it works, in Jim\'s terms'));
@@ -545,7 +551,7 @@ export async function viewRxPlan(program, topCard) {
   card.append(el('p', { class: 'small muted', text: p.source }));
   wrap.append(card);
 
-  const dayBlock = (d, withHead) => {
+  const dayBlock = (d, withHead, withReps = false) => {
     const body = el('div');
     if (withHead) {
       body.append(el('div', { class: 'small', style: 'font-weight:700;margin:10px 0 2px', text:
@@ -554,7 +560,7 @@ export async function viewRxPlan(program, topCard) {
     for (const it of d.items) {
       body.append(el('div', { class: 'spread', style: 'padding:6px 0;border-bottom:1px solid var(--line)' }, [
         el('span', { class: 'small', style: 'flex:1', text: `${it.tag} · ${it.name}` }),
-        el('span', { class: 'small muted', style: 'flex:0 0 auto', text: withHead ? `${it.sets} × ${it.reps}` : `${it.sets} sets` }),
+        el('span', { class: 'small muted', style: 'flex:0 0 auto', text: withHead || withReps ? `${it.sets} × ${it.reps}` : `${it.sets} sets` }),
       ]));
     }
     return body;
@@ -568,6 +574,9 @@ export async function viewRxPlan(program, topCard) {
         'A, then B with no rest, then rest 30–60 seconds. The reps for each week are in the table above.' }));
       wrap.append(collapsible(d.label, body));
     }
+  } else if (p.weeksCount === 1) {
+    // Built in the app: one card per workout.
+    for (const d of p.weeks[0].days) wrap.append(collapsible(`${d.label}${d.focus && d.focus !== d.label ? ' · ' + d.focus : ''}`, dayBlock(d, false, true)));
   } else {
     for (const w of p.weeks) {
       const body = el('div');
@@ -616,10 +625,10 @@ export async function viewRxProgress(program) {
 
   // How far in. Sentences, not a dashboard.
   wrap.append(el('div', { class: 'card' }, [
-    el('h2', { text: pr.everDone ? `Week ${pr.week} of ${pr.weeks}` : 'Nothing logged yet' }),
+    el('h2', { text: !pr.everDone ? 'No finished workout yet' : pr.weeks > 1 ? `Week ${pr.week} of ${pr.weeks}` : pr.name }),
     el('p', { class: 'small', text: pr.everDone
       ? `${pr.doneCount} of ${pr.total} workouts done. Next up: ${pr.nextLabel}.`
-      : `${pr.total} workouts over ${pr.weeks} weeks. Progress shows up here after the first one.` }),
+      : pr.weeks > 1 ? `${pr.total} workouts over ${pr.weeks} weeks. Where you are shows up here once one is finished.` : `${pr.total} workout${pr.total === 1 ? '' : 's'}, done in order. Where you are shows up here once one is finished.` }),
     pr.everDone ? el('p', { class: 'small muted', text: `${pr.lastSeven} in the last seven days.` }) : null,
   ]));
 

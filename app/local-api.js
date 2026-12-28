@@ -20,6 +20,7 @@ import {
 } from './core/rx-engine.mjs';
 import { sevenDayReview } from './core/review.mjs';
 import { progressAll } from './core/progress.mjs';
+import { checkOwn, nextOwnId, useOwn } from './core/own.mjs';
 import { cardioRow, cardioOn, painOwed, runNote, cardioHead, cardioSub, dayLabel, minutesOf } from './core/cardio.mjs';
 import {
   weeklyReview, scoreGoals, runGate, blockReview, attendance, liftsForWeek, exerciseProgress,
@@ -40,7 +41,10 @@ function fail(message, status = 400, code = null) {
 }
 
 async function doc() {
-  return store.load();
+  const d = await store.load();
+  // Programs built in the app have to exist before anything looks one up.
+  useOwn(d.settings?.ownPrograms ?? []);
+  return d;
 }
 
 async function requireBlock() {
@@ -754,6 +758,8 @@ const routes = {
       program: d.settings?.program ?? 'ffe',
       // Programs taken off the Programs tab. Hidden, never deleted.
       hiddenPrograms: Array.isArray(d.settings?.hiddenPrograms) ? d.settings.hiddenPrograms : [],
+      // Programs built in the app (core/own.mjs).
+      ownPrograms: Array.isArray(d.settings?.ownPrograms) ? d.settings.ownPrograms : [],
     };
   },
 
@@ -764,6 +770,33 @@ const routes = {
       for (const [k, v] of Object.entries(body)) if (k !== 'equipment') d.settings[k] = v;
       return { ok: true, equipment: normalizeEquipment(d.settings.equipment) };
     }),
+
+  // ---- programs built in the app (core/own.mjs)
+  'POST /api/own/save': async (body) => {
+    let def;
+    try { def = checkOwn(body); } catch (e) { fail(e.message); }
+    return store.update((d) => {
+      d.settings = d.settings ?? {};
+      const list = Array.isArray(d.settings.ownPrograms) ? d.settings.ownPrograms : [];
+      let id = typeof body.id === 'string' && list.some((x) => x.id === body.id) ? body.id : null;
+      if (!id) { id = nextOwnId(list, d.settings.ownSeq ?? 0); d.settings.ownSeq = Number(id.slice(3)); }
+      const next = [...list.filter((x) => x.id !== id), { id, ...def }].sort((a, b) => Number(a.id.slice(3)) - Number(b.id.slice(3)));
+      d.settings.ownPrograms = next;
+      useOwn(next);
+      return { ok: true, id, ownPrograms: next };
+    });
+  },
+
+  // Removes the program, not what was logged in it.
+  'POST /api/own/delete': async (body) => store.update((d) => {
+    d.settings = d.settings ?? {};
+    const next = (d.settings.ownPrograms ?? []).filter((x) => x.id !== body.id);
+    d.settings.ownPrograms = next;
+    if (d.settings.program === body.id) d.settings.program = 'ffe';
+    d.settings.hiddenPrograms = (d.settings.hiddenPrograms ?? []).filter((x) => x !== body.id);
+    useOwn(next);
+    return { ok: true, ownPrograms: next, program: d.settings.program ?? 'ffe' };
+  }),
 
   'GET /api/storage': async () => {
     const d = await doc();

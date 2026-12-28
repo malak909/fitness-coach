@@ -14,6 +14,8 @@ let C = null; // { el, api, toast, render, setTopbar, program(), switchProgram(i
 export function mountPrograms(ctx) { C = ctx; }
 
 let menu = null; // the program whose "⋮" is open
+/** Fold any open "⋮" away: after a program is saved, deleted or switched. */
+export function closeProgramMenu() { menu = null; }
 
 /** Where each program stands, in a few words. A program that cannot say is left blank. */
 async function statusOf(p) {
@@ -35,11 +37,13 @@ async function statusOf(p) {
 
 export async function viewPrograms() {
   const { el, api, toast, render, setTopbar } = C;
+  // Building or changing one of your own takes the tab until Save or Cancel.
+  if (C.building?.()) { setTopbar('Programs', 'Your own program'); return C.builder(); }
   setTopbar('Programs', 'Switch, add or take one off the list');
   const wrap = el('div');
   const s = await api('/api/settings');
   const hidden = new Set(s.hiddenPrograms ?? []);
-  const all = [...PROGRAMS, ...((await C.extras?.()) ?? [])];
+  const all = [...PROGRAMS, ...((await C.extras?.(s)) ?? [])];
   const on = C.program();
   const lines = Object.fromEntries(await Promise.all(all.map(async (p) => [p.id, await statusOf(p)])));
   const setHidden = async (next, msg) => {

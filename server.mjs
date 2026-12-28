@@ -24,6 +24,7 @@ import {
 } from './core/rx-engine.mjs';
 import { sevenDayReview } from './core/review.mjs';
 import { progressAll } from './core/progress.mjs';
+import { checkOwn, nextOwnId, useOwn } from './core/own.mjs';
 import { cardioRow, cardioOn, painOwed, runNote, cardioHead, cardioSub, dayLabel, minutesOf } from './core/cardio.mjs';
 import {
   weeklyReview, scoreGoals, runGate, blockReview, attendance, liftsForWeek, exerciseProgress,
@@ -83,6 +84,11 @@ const putState = (blockId, st) => q.upsertState.run(
 function rxRedecide(blockId, sessionKey, date) {
   const out = rxEndWorkout(fullSnapshot(), { ...rxWhere(sessionKey), date });
   for (const st of out.writes.states) putState(blockId, st);
+}
+
+/** Programs built in the app (core/own.mjs), as stored. */
+function storedOwn() {
+  try { const v = JSON.parse(setting('ownPrograms', '[]')); return Array.isArray(v) ? v : []; } catch { return []; }
 }
 
 /** What Today shows about cardio: what is logged for the day, and any morning-after answer owed. */
@@ -706,8 +712,31 @@ const routes = {
     defaults: DEFAULT_EQUIPMENT,
     program: setting('program', 'ffe'),
     // Programs taken off the Programs tab. Hidden, never deleted.
+    ownPrograms: storedOwn(),
     hiddenPrograms: (() => { try { const v = JSON.parse(setting('hiddenPrograms', '[]')); return Array.isArray(v) ? v : []; } catch { return []; } })(),
   }),
+
+  // ---- programs built in the app (core/own.mjs)
+  'POST /api/own/save': (body) => {
+    let def;
+    try { def = checkOwn(body); } catch (e) { throw Object.assign(e, { status: 400 }); }
+    const list = storedOwn();
+    let id = typeof body.id === 'string' && list.some((x) => x.id === body.id) ? body.id : null;
+    if (!id) { id = nextOwnId(list, Number(setting('ownSeq', '0')) || 0); putSetting('ownSeq', String(Number(id.slice(3)))); }
+    const next = [...list.filter((x) => x.id !== id), { id, ...def }].sort((a, b) => Number(a.id.slice(3)) - Number(b.id.slice(3)));
+    putSetting('ownPrograms', JSON.stringify(next));
+    useOwn(next);
+    return { ok: true, id, ownPrograms: next };
+  },
+
+  // Removes the program, not what was logged in it.
+  'POST /api/own/delete': (body) => {
+    const next = storedOwn().filter((x) => x.id !== body.id);
+    putSetting('ownPrograms', JSON.stringify(next));
+    if (setting('program', 'ffe') === body.id) putSetting('program', 'ffe');
+    useOwn(next);
+    return { ok: true, ownPrograms: next, program: setting('program', 'ffe') };
+  },
 
   'POST /api/settings': (body) => {
     // Normalize before storing, so a malformed profile is rejected here rather
@@ -748,6 +777,8 @@ const server = createServer(async (req, res) => {
 
   if (routes[key]) {
     try {
+      // Programs built in the app have to exist before anything looks one up.
+      useOwn(storedOwn());
       send(200, await routes[key](req.method === 'GET' ? null : await readBody(req), url));
     } catch (err) {
       send(err.status || 500, { error: err.message, code: err.code ?? null });

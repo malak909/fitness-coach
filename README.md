@@ -394,6 +394,7 @@ calendar your running is.
 | `selftest-history.mjs` | `node selftest-history.mjs` — 34 assertions on the Last time box (what was logged on a lift before today, in every program) and on the swap list's wording when there is nothing to convert yet |
 | `core/history.mjs`, `app/history.js` | the Last time box on every exercise card: the date, how long ago, and each set as it was logged, with the few times before that one tap away |
 | `app/flow.js` | the workout as one step at a time: the start screen, the warm-up step, the one open card, the rest clock, the Done line, Up next, Finish. Shared by all four programs |
+| `selftest-pick.mjs`, `selftest-cardio.mjs`, `selftest-gym.mjs`, `selftest-progress.mjs`, `selftest-own.mjs` | the 1.18 suites: the weight picker's sums (26), cardio and its API (44), the gym's machines in every catalog (15), History / Lifts / Cardio (29), and programs built in the app (47) |
 | `selftest-flow.mjs` | `node selftest-flow.mjs` — 46 assertions on which step is on screen and when: one open card, a superset's A then B, a circuit's rounds, the rest after a set, the same-day warm-up |
 | `selftest-lists.mjs` | `node selftest-lists.mjs` — 201 assertions on the two programs' real workouts (`core/rx-builtin.mjs`) and the engine run on them |
 | `data/coach.db` | PC data. Git-ignored. **Testing the PC server? Point it at a throwaway file with `COACH_DB=path` — that is the only variable `db.mjs` reads, and any other name silently writes here.** |
@@ -431,6 +432,55 @@ block is still its checklist.
 The frame is `app/flow.js`. Each program still builds its own cards and talks to its
 own API, and hands the cards over as a list; the frame only decides which one is on
 screen.
+
+## 1.18: plates, cardio, four tabs, your machines, your own program, history
+
+Six things, built in the order Tony approved from mock-ups.
+
+**The weight is picked the way it is loaded.** Tap **Change** on a card's weight box.
+A bar or a plate machine opens the plates: tap a plate to put one on each side, tap
+one on the bar to take it off, and the app does the adding ("two 45s a side" reads
+225 lb). Dumbbells open your rack; tap the pair. A pin machine moves in the stack's
+own steps. The old 5 lb stepper stays only where there is nothing to pick from.
+(`core/pick.mjs`, `app/weight-picker.js`)
+
+**Cardio on any day, in every program.** **Log a run or other cardio** is on the
+start card, and **Add cardio** is on the page after a finished workout. Run, walk or
+ruck, bike, row, stairs, swim, or something else you name; today, yesterday or another
+day; minutes and how hard; distance and a note if you want. A run on its own does not
+use up a workout: the next one stays next. In the 8-week block it counts as that
+day's run. The morning after a run the app asks one question (back and hip, the worse
+of the two), for three days at most. Cardio is in the weekly review and the Send to
+coach text. Runs logged by hand survive "Start over" on the block. (`core/cardio.mjs`,
+`app/cardio.js`)
+
+**Four tabs.** Today, Progress, **Programs**, Reference. Programs is the switch on its
+own tab: each program says where it stands, **Switch** is one tap, and **⋮** takes one
+off the list (hidden, never deleted) or brings it back. Reference is the old Plan tab:
+the plate calculator, your gym's machines, the whole "What to do instead" list, then
+the program's own rules and workouts. (`app/programs-view.js`, `core/reference.mjs`)
+
+**Your gym's machines.** The 12 plate-loaded machines from Tony's photos
+(`core/gym.mjs`) are in every program's swap lists, loaded as plates with a peg each
+side, and the card names the machine and what it starts at before any plates. The
+number the app tracks is the plates you add, the same as the leg press. Nine took
+over options that used to be generic pin machines; the decline press, the belt squat
+and the glute drive are new.
+
+**Build your own program.** Programs → **Build your own program**: name it, add up to
+seven workouts, pick exercises from the catalog (search or by group), and set the
+sets and a rep range for each. It runs on the same engine and screens as Daily Grind,
+so it has everything they have. Change it or delete it from its **⋮**; deleting
+removes the program, not the sets logged in it. (`core/own.mjs`, `app/own-view.js`)
+
+**Progress you can read back.** Under the weekly review: **History** (every workout
+and cardio session, newest first; tap one for its exercises and sets), **Lifts** (each
+exercise with which way it is going; tap one for a chart and every time you did it),
+and **Cardio** (your runs as a chart, and the rest). It reads the log that was already
+there, so everything logged before 1.18 shows up. (`core/progress.mjs`,
+`app/progress-view.js`)
+
+Not built: "a single workout, no program", which was drawn on the mock-up.
 
 ## The weekly review, and Send to coach
 

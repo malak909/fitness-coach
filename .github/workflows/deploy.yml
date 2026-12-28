@@ -71,6 +71,21 @@ jobs:
       - name: Check the workout flow, one step on screen at a time
         run: node selftest-flow.mjs
 
+      - name: Check the weight picker's sums
+        run: node selftest-pick.mjs
+
+      - name: Check cardio on any day
+        run: node selftest-cardio.mjs
+
+      - name: Check the gym's plate machines
+        run: node selftest-gym.mjs
+
+      - name: Check History, Lifts and Cardio on Progress
+        run: node selftest-progress.mjs
+
+      - name: Check programs built in the app
+        run: node selftest-own.mjs
+
       - name: Make sure no personal details are being published
         run: |
           if grep -rniE 'clay kaserne|wiesbaden|malak' dist/; then

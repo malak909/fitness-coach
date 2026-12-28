@@ -874,3 +874,9 @@ button.flow-link.center { display: block; width: 100%; min-height: var(--tap); m
 .prog-col strong { font-size: 12px; font-variant-numeric: tabular-nums; }
 .prog-col i { width: 100%; border-radius: 4px 4px 0 0; background: var(--accent); }
 .prog-col span { font-size: 10.5px; color: var(--muted); white-space: nowrap; }
+
+/* ---- build your own program (app/own-view.js) ---- */
+.own-lift { padding: 11px 0; border-top: 1px solid var(--line); margin-top: 11px; }
+.own-group > summary { cursor: pointer; font-weight: 600; font-size: 14.5px; min-height: 30px; }
+.own-group[open] > summary { margin-bottom: 4px; }
+.flow-row[disabled] { opacity: .5; cursor: default; }

@@ -36,6 +36,7 @@ import { GRIND } from './grind.mjs';
 import { SHRED } from './shred.mjs';
 import { LIFTS, liftOf, liftOtherKey, swapCandidates, LIFT_NOTES } from './lifts.mjs';
 import { BUILTIN_LISTS } from './rx-builtin.mjs';
+import { ownRxProgram, ownRxAll } from './own.mjs';
 import { liftHistory } from './history.mjs';
 import { WARMUP, COOLDOWN } from './plan.mjs';
 import { equipOf, todayISO } from './engine.mjs';
@@ -55,7 +56,8 @@ const lower = (s) => (s ? s.charAt(0).toLowerCase() + s.slice(1) : '');
 const worstPain = (s) => Math.max(s.pain_back ?? 0, s.pain_hip ?? 0, s.pain_shoulder ?? 0);
 
 export function rxProgram(id) {
-  const p = RX[id];
+  // The two built in, or one built in the app (core/own.mjs).
+  const p = RX[id] ?? ownRxProgram(id);
   if (!p) throw fail(`No program called "${id}".`);
   return p;
 }
@@ -83,12 +85,13 @@ const BUILT = rxCheckLists(BUILTIN_LISTS);
  * A program's workouts. `snap.testLists` exists for the tests alone, which run
  * the engine on made-up workouts so that they check the rules, not the lists.
  */
-const listsOf = (snap, p) => snap?.testLists?.[p.id] ?? BUILT[p.id];
+const listsOf = (snap, p) => snap?.testLists?.[p.id] ?? BUILT[p.id] ?? p.lists;
 
 // ------------------------------------------------------------------ position
 
 export const rxSessionKey = (p, week, n) => `${p.prefix}${week}_${n}`;
-const posLabel = (p, pos) => `Week ${pos.week} · ${p.unit} ${pos.n}`;
+// A program with no weeks to it (one built in the app) is just "Workout 2".
+const posLabel = (p, pos) => (p.weeks === 1 ? `${p.unit} ${pos.n}` : `Week ${pos.week} · ${p.unit} ${pos.n}`);
 const validPos = (p, week, n) => Number.isInteger(week) && Number.isInteger(n)
   && week >= 1 && week <= p.weeks && n >= 1 && n <= p.perWeek;
 
@@ -988,7 +991,7 @@ export function rxProgress(snap, programId, dateISO = todayISO()) {
 
 /** Which program, week and workout a session key names, or null if it is not one of these programs'. */
 export function rxWhere(sessionKey) {
-  for (const p of Object.values(RX)) {
+  for (const p of [...Object.values(RX), ...ownRxAll()]) {
     const m = new RegExp(`^${p.prefix}(\\d+)_(\\d+)$`).exec(sessionKey ?? '');
     if (m) return { program: p.id, week: Number(m[1]), n: Number(m[2]) };
   }

@@ -41,10 +41,19 @@ export const PROGRAMS = [
   },
 ];
 
-export const programName = (id) => PROGRAMS.find((p) => p.id === id)?.name ?? id;
-export const isKnownProgram = (id) => PROGRAMS.some((p) => p.id === id);
-/** Daily Grind or Shortcut to Shred: the two that share the rx engine and screens. */
-export const isRxId = (id) => !!PROGRAMS.find((p) => p.id === id)?.rx;
+// Programs built in the app (core/own.mjs). They run on the same engine and
+// screens as Daily Grind and Shortcut to Shred, so each is listed here the
+// same way: { id: 'own3', name, blurb, rx: true, own: true }.
+let OWN = [];
+export const setOwnPrograms = (list) => { OWN = Array.isArray(list) ? list : []; };
+export const ownPrograms = () => OWN;
+/** Every program there is: the four built in, then the ones built in the app. */
+export const allPrograms = () => [...PROGRAMS, ...OWN];
+
+export const programName = (id) => allPrograms().find((p) => p.id === id)?.name ?? id;
+export const isKnownProgram = (id) => allPrograms().some((p) => p.id === id);
+/** A program run by the rx engine and screens: Daily Grind, Shortcut to Shred, and any built in the app. */
+export const isRxId = (id) => !!allPrograms().find((p) => p.id === id)?.rx;
 
 /** A session key or lift key that belongs to a program other than the 8-week block. */
-export const isOtherProgramKey = (k) => typeof k === 'string' && /^(ffe_w|grind_|shred_|lift_|lifto_)/.test(k);
+export const isOtherProgramKey = (k) => typeof k === 'string' && /^(ffe_w|grind_|shred_|lift_|lifto_|own\d+_)/.test(k);
