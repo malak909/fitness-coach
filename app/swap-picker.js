@@ -12,7 +12,7 @@
 // set, or no weight.
 const TAG = {
   own: 'own', start: 'own',
-  calc: 'calc', plates: 'calc', total: 'calc', same: 'calc', est: 'calc',
+  calc: 'calc', plates: 'calc', total: 'calc', same: 'calc', est: 'calc', match: 'calc',
   test: 'test', none: 'none',
 };
 

@@ -122,7 +122,10 @@ const sat = '2026-12-19';
   ok('dumbbells are worked out from the bar', db.basis === 'calc', db.short);
   ok('and it names the 90s', /90 lb dumbbell in each hand/.test(db.short), db.short);
   ok('the Smith machine takes the same plates', smith.basis === 'plates' && /45 \+ 45 each side/.test(smith.short), smith.short);
-  ok('a machine gets no number', machine.basis === 'test' && machine.short === 'Start light, find it');
+  // 1.19: the gym's chest machine has the bench behind it, so it gets a number
+  // worked out from the bench (core/match.mjs). 225 for 12 is about 215 at the
+  // middle of the window, and 85% of that is 180 of plates.
+  ok('the chest machine is worked out from the bench', machine.basis === 'match' && /^From your bench press: 45 \+ 45 each side/.test(machine.short), machine.short);
 
   const r = change({ date: sat, workout: 5, pairKey: chest5, action: 'swap', optionKey: db.key });
   ok('the swap is accepted', r.ok && r.key === pairKey(1, 'Chest'), r.name);

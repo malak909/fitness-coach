@@ -41,6 +41,7 @@ import { liftHistory } from './history.mjs';
 import { WARMUP, COOLDOWN } from './plan.mjs';
 import { equipOf, todayISO } from './engine.mjs';
 import { convertLoad, dumbbellToBar } from './swaps.mjs';
+import { matchDirection, lightCheck, movedOn } from './match.mjs';
 import {
   rxBreakdown, snapLoad, rxStep, lastSetPlan, isBodyweight,
 } from './rx-load.mjs';
@@ -411,6 +412,10 @@ export function rxDirection(snap, planned, option, lo, hi, equipment, opts = {})
       }
     }
   }
+  // One of the gym's machines with a bar lift behind it (core/match.mjs):
+  // worked out from that lift, by his own ratio or a published one.
+  const matched = matchDirection(snap, option.key, { reps: (lo + hi) / 2, prefer: 'rx', equipment, ...opts });
+  if (matched) return matched;
   // The same movement on other equipment, and nothing logged to carry over
   // yet: say so, so it is clear the app will work it out once there is.
   if (planned && option.move && planned.move === option.move && planned.impl !== option.impl) {
@@ -552,7 +557,8 @@ export function rxDay(snap, programId, dateISO = todayISO(), pick = null) {
 
     // Where the opening weight comes from, in order: today's own sets, then
     // this lift's history, then (for a replacement) the planned lift's.
-    let weight = null, basis = null, basisNote = null, basisFrom = null, swap = null;
+    let weight = null, basis = null, basisNote = null, basisFrom = null, swap = null, matchNote = null;
+    const matchOpts = { reps: (sl.repLow + sl.repHigh) / 2, prefer: 'rx', equipment, ...opts };
     if (sl.other) {
       swap = {
         instead: sl.plannedName, basis: 'other', other: true, flag: null,
@@ -565,6 +571,15 @@ export function rxDay(snap, programId, dateISO = todayISO(), pick = null) {
     } else {
       const w = weightFor(snap, sl.lift, sl.repLow, sl.repHigh, equipment, opts);
       weight = w.weight; basis = w.basis; basisNote = w.note; basisFrom = w.from;
+      // A machine never done before, with a bar lift behind it: that lift's number.
+      if (weight == null) {
+        const m = matchDirection(snap, sl.key, matchOpts);
+        if (m) { weight = m.weight; basis = 'match'; basisNote = m.note; }
+      }
+    }
+    // The machine's own weight stands, but the bar lift has moved on since.
+    if (!sl.other && !logged.length && (basis === 'own' || basis === 'last' || basis === 'est')) {
+      matchNote = movedOn(snap, sl.key, weight, matchOpts);
     }
     if (logged.length) {
       weight = logged[logged.length - 1].weight;
@@ -619,6 +634,7 @@ export function rxDay(snap, programId, dateISO = todayISO(), pick = null) {
       // The one line under the weight: the sets it came from. A swap says its
       // own; once a set is logged today, today's sets are the history.
       basisNote: sl.swap || basis === 'today' ? null : basisNote,
+      matchNote,
       breakdown,
       step: rxStep(spec, equipment),
       previous: previous ? { date: previous.date, sets: previous.sets } : null,
@@ -745,6 +761,11 @@ export function rxLogSet(snap, input) {
     reply = `Set 1: ${reps} reps, inside ${dash(lo, hi)}. Keep ${fmt(weight)} lb for every set, even if the later ones fall short. ${after}`;
   } else {
     reply = `Set ${k} in. ${after}`;
+  }
+  // Inside the range, on a weight well under what his bar lift says (core/match.mjs).
+  if (!stop && pain < 4 && loaded && k < slot.sets && reps >= lo && reps <= hi) {
+    const light = lightCheck(snap, slot.key, { weight, reps, prefer: 'rx', equipment, onOrBefore: date, except: log?.id ?? null });
+    if (light) reply = `Set ${k}: ${reps} reps. ${light} ${after}`;
   }
 
   return {

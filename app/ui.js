@@ -10,6 +10,7 @@ import { mountBlock, viewBlockToday, viewBlockProgress, resetBlockView, SHORT as
 import { mountRx, viewRxToday, viewRxPlan, viewRxProgress } from './rx-view.js';
 import { PROGRAMS, isKnownProgram, isRxId } from './core/programs.mjs';
 import { plateCalcCard } from './calc.js';
+import { mountMatch, matchCardView, resetMatch } from './match-view.js';
 import { mountReview, reviewCard } from './review-view.js';
 import { mountFlow, resetFlow } from './flow.js';
 import { mountCardio, resetCardio } from './cardio.js';
@@ -1285,9 +1286,9 @@ function applyProgramTabs() {
 
 // Reference is for looking things up: after the calculator come the lists
 // (what to do instead), then the program's own rules and workouts.
-function referenceExtras(wrap, programId) {
+function referenceExtras(wrap, programId, match = null) {
   setTopbar('Reference', `${programName(programId)} · look things up`);
-  const cards = [gymMachinesCard(), swapReferenceCard(programId)].filter(Boolean);
+  const cards = [match, gymMachinesCard(), swapReferenceCard(programId)].filter(Boolean);
   const calc = wrap.firstElementChild;
   if (calc) calc.after(...cards); else wrap.prepend(...cards);
 }
@@ -1379,7 +1380,7 @@ function programCard() {
 async function viewRxPlanTab(program) {
   await loadEquip();
   const wrap = await viewRxPlan(program, calcCard());
-  referenceExtras(wrap, program);
+  referenceExtras(wrap, program, await matchCardView());
   wrap.append(await dataCard());
   wrap.append(versionCard());
   return wrap;
@@ -1388,7 +1389,7 @@ async function viewRxPlanTab(program) {
 async function viewFfePlanTab() {
   await loadEquip();
   const wrap = await viewFfePlan(calcCard());
-  referenceExtras(wrap, 'ffe');
+  referenceExtras(wrap, 'ffe', await matchCardView());
   wrap.append(await dataCard());
   wrap.append(versionCard());
   return wrap;
@@ -1404,7 +1405,7 @@ async function viewBlockPlanTab() {
   const dates = await blockDatesCard();
   if (dates) wrap.prepend(dates);
   wrap.prepend(calcCard());
-  referenceExtras(wrap, 'block');
+  referenceExtras(wrap, 'block', await matchCardView());
   wrap.append(versionCard());
   return wrap;
 }
@@ -1865,6 +1866,8 @@ async function boot() {
 const equipment = () => state.equip;
 mountFlow({ el, collapsible });
 mountCardio({ el, api, toast, render });
+// A number typed on the Reference tab changes what Today's machine cards open at.
+mountMatch({ el, api, toast, onChange: () => { state.day = null; } });
 mountPrograms({
   el, api, toast, render, setTopbar, program: () => state.program, switchProgram,
   // The ones built in the app sit in the same list, and the builder opens in this tab.

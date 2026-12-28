@@ -330,6 +330,8 @@ function liftCard(program, day, slot) {
   if (machineNote(slot.key)) card.append(el('div', { class: 'small muted', text: machineNote(slot.key) }));
   // One line on where that number came from: the sets it was worked out from.
   if (slot.basisNote) card.append(el('div', { class: 'small muted', text: slot.basisNote }));
+  // The machine's own weight, and the bar lift behind it has gone up since (core/match.mjs).
+  if (slot.matchNote && d.weight === slot.weight) card.append(el('div', { class: 'small flow-match', text: slot.matchNote }));
   if (slot.swap?.note) card.append(el('div', { class: 'small muted', text: slot.swap.note }));
   if (slot.load === 'bw' && d.weight == null && !slot.logged.length) {
     card.append(el('div', { class: 'small muted', text:

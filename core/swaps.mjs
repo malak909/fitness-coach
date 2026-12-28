@@ -36,6 +36,7 @@
 import { FFE_WORKOUTS, pairKey } from './ffe.mjs';
 import { DEFAULT_EQUIPMENT, snapWeight } from './equipment.mjs';
 import { loadBreakdown } from './progression.mjs';
+import { matchDirection } from './match.mjs';
 
 /**
  * Two dumbbells together, as a share of the same lift on a barbell.
@@ -135,6 +136,7 @@ export const BASIS_LABEL = {
   same: 'same weight',
   start: 'suggested start',
   est: 'estimated',
+  match: 'from your bar lift',
   test: 'start light, find it',
   none: 'no weight',
   other: 'something else',
@@ -482,6 +484,10 @@ export function ffeDirection(snap, n, planned, option, equipment) {
       return { basis: c.basis, weight: c.weight, note, short: `${cap(BASIS_LABEL[c.basis])}: ${say(c.weight)}` };
     }
   }
+  // One of the gym's machines with a bar lift behind it (core/match.mjs):
+  // worked out from that lift. A pair fails at 12-15 on its first move.
+  const matched = matchDirection(snap, option.key, { reps: 13.5, prefer: 'ffe', equipment });
+  if (matched) return matched;
   // The same movement on other equipment, and nothing logged to carry over
   // yet: say so, so it is clear the app will work it out once there is.
   if (option.move && from?.move === option.move && from.impl !== option.impl) {

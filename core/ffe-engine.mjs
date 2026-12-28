@@ -19,6 +19,7 @@ import { loadBreakdown } from './progression.mjs';
 import { snapWeight, stepFor } from './equipment.mjs';
 import { equipOf, todayISO } from './engine.mjs';
 import { ffeResolveOption, ffeDirection, ffeSwapOptions, ffeOtherKey } from './swaps.mjs';
+import { lightCheck, movedOn } from './match.mjs';
 import { liftHistory } from './history.mjs';
 
 // What the loading code needs to know about a pairing: both moves share one
@@ -207,6 +208,10 @@ export function ffeDay(snap, dateISO = todayISO(), pick = null) {
       logged,
       history,
       weightNote,
+      // The machine's own weight stands, but the bar lift has moved on since (core/match.mjs).
+      matchNote: !sl.other && !logged.length && st?.working_weight != null && weight === st.working_weight
+        ? movedOn(snap, key, weight, { reps: 13.5, prefer: 'ffe', equipment, onOrBefore: dateISO, except: session?.id ?? null })
+        : null,
       setsTarget: FFE_RULES.extendedSets,
       setsRemaining: Math.max(0, FFE_RULES.extendedSets - logged.length),
       thirdOptional: FFE_RULES.optionalThird,
@@ -311,6 +316,11 @@ export function ffeLogSet(snap, input) {
     reply = `Failed at ${aReps} — that weight is heavy for the 12–15 window. Next set: ${loadBreakdown(ex, down, { equipment }).plain}.`;
   } else {
     reply = `Set ${setsSoFar} in: ${aReps} on the 1st move${bReps != null ? ` + ${bReps} on the 2nd` : ''}. Rest 60 seconds max, then set ${setsSoFar + 1}.`;
+    // Inside the window, on a weight well under what his bar lift says (core/match.mjs).
+    const light = p.other ? null : lightCheck(snap, input.pairKey, {
+      weight, reps: aReps, prefer: 'ffe', equipment, onOrBefore: date, except: log?.id ?? null,
+    });
+    if (light) reply = `Set ${setsSoFar} in: ${aReps} on the 1st move. ${light} Rest 60 seconds max, then set ${setsSoFar + 1}.`;
   }
 
   return {

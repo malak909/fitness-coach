@@ -16,6 +16,7 @@ import { runGate } from './analysis.mjs';
 import { normalizeEquipment } from './equipment.mjs';
 import { BLOCK_SWAPS, blockSwapRule, blockDirection } from './swaps.mjs';
 import { liftHistory } from './history.mjs';
+import { matchDirection } from './match.mjs';
 
 /**
  * The gym profile for this block, from settings.
@@ -203,10 +204,18 @@ export function dayPlan(snap, dateISO = todayISO(), pick = null) {
       const origState = snap.states.find((s) => s.exercise_key === ex.replacedKey);
       const theirs = origState?.working_weight
         ?? (original ? prescribe(original, null, week, { bodyweight: block.start_weight, equipment }).weight : null);
-      const dir = blockDirection({
+      let dir = blockDirection({
         planned: original ?? { name: ex.replacedName, load: null },
         theirs, repl: ex, rule: ex.swapRule, own: st?.working_weight ?? null, equipment,
       });
+      // One of the gym's machines with a bar lift behind it (core/match.mjs):
+      // that lift's number beats "start light" and a generic opening offer.
+      if (dir.basis === 'test' || dir.basis === 'start') {
+        const m = matchDirection(snap, ex.key, {
+          reps: ((ex.repLow ?? 10) + (ex.repHigh ?? 12)) / 2, prefer: 'block', equipment, onOrBefore: dateISO, except: log?.id ?? null,
+        });
+        if (m) dir = { basis: 'match', weight: m.weight, note: m.note };
+      }
       swap = { instead: ex.replacedName, basis: dir.basis, note: dir.note, flag: ex.swapFlag ?? null, other: false };
       // `undefined` = another day's lift with nothing logged yet: its usual
       // opening offer stands.
@@ -674,10 +683,18 @@ export function blockSwapList(snap, { date = todayISO(), sessionKey, exerciseKey
       repLow: sameUnit ? planned.repLow : def.repLow, repHigh: sameUnit ? planned.repHigh : def.repHigh,
     };
     const own = snap.states.find((s) => s.exercise_key === replKey)?.working_weight ?? null;
-    const dir = blockDirection({ planned, theirs, repl, rule, own, equipment });
+    let dir = blockDirection({ planned, theirs, repl, rule, own, equipment });
+    let matched = null;
+    if (dir.basis === 'test' || dir.basis === 'start') {
+      matched = matchDirection(snap, replKey, {
+        reps: ((repl.repLow ?? 10) + (repl.repHigh ?? 12)) / 2, prefer: 'block', equipment, onOrBefore: date,
+      });
+      if (matched) dir = { basis: 'match', weight: matched.weight, note: matched.note };
+    }
     const weight = dir.weight === undefined ? prescribe(def, null, week, opts).weight : dir.weight;
     const say = weight != null ? loadBreakdown(repl, weight, { equipment }).plain : null;
-    const short = dir.basis === 'own' ? `Your last weight: ${say}`
+    const short = matched ? matched.short
+      : dir.basis === 'own' ? `Your last weight: ${say}`
       : dir.basis === 'start' ? (say ? `Suggested start: ${say}` : 'No weight yet')
       : dir.basis === 'same' ? `${repl.load === 'db' ? 'Same dumbbells' : 'Same pin'}: ${say}`
       : dir.basis === 'total' ? `Same total: ${say}`

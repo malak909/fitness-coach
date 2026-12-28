@@ -86,6 +86,9 @@ jobs:
       - name: Check programs built in the app
         run: node selftest-own.mjs
 
+      - name: Check machine match
+        run: node selftest-match.mjs
+
       - name: Make sure no personal details are being published
         run: |
           if grep -rniE 'clay kaserne|wiesbaden|malak' dist/; then

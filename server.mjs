@@ -24,6 +24,7 @@ import {
 } from './core/rx-engine.mjs';
 import { sevenDayReview } from './core/review.mjs';
 import { progressAll } from './core/progress.mjs';
+import { matchCard, checkTyped } from './core/match.mjs';
 import { checkOwn, nextOwnId, useOwn } from './core/own.mjs';
 import { cardioRow, cardioOn, painOwed, runNote, cardioHead, cardioSub, dayLabel, minutesOf } from './core/cardio.mjs';
 import {
@@ -120,8 +121,14 @@ function fullSnapshot() {
     // The gym profile. Without this the engine falls back to a generic gym and
     // the equipment settings would be write-only — stored, read back by the
     // settings screen, and ignored by every loading call.
-    settings: { equipment: storedEquipment() },
+    // And the bar-lift numbers typed on the Reference tab (core/match.mjs).
+    settings: { equipment: storedEquipment(), matchLifts: storedMatch() },
   };
+}
+
+/** The bar-lift numbers typed on the Reference tab: { bench: { weight, date } }. */
+function storedMatch() {
+  try { const v = JSON.parse(setting('matchLifts', '{}')); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; }
 }
 
 /** The saved equipment profile, normalized. Bad JSON falls back to defaults. */
@@ -730,6 +737,18 @@ const routes = {
   },
 
   // Removes the program, not what was logged in it.
+  // ---- machine match (core/match.mjs): a bar lift, and what that is on each machine
+  'GET /api/match': () => matchCard(fullSnapshot(), storedEquipment(), todayISO()),
+
+  // The number to work from when the log has none. No weight hands it back.
+  'POST /api/match/set': (body) => {
+    const w = checkTyped(body.lift, body.weight);
+    const all = storedMatch();
+    if (w == null) delete all[body.lift]; else all[body.lift] = { weight: w, date: todayISO() };
+    putSetting('matchLifts', JSON.stringify(all));
+    return matchCard(fullSnapshot(), storedEquipment(), todayISO());
+  },
+
   'POST /api/own/delete': (body) => {
     const next = storedOwn().filter((x) => x.id !== body.id);
     putSetting('ownPrograms', JSON.stringify(next));

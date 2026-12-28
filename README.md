@@ -395,6 +395,7 @@ calendar your running is.
 | `core/history.mjs`, `app/history.js` | the Last time box on every exercise card: the date, how long ago, and each set as it was logged, with the few times before that one tap away |
 | `app/flow.js` | the workout as one step at a time: the start screen, the warm-up step, the one open card, the rest clock, the Done line, Up next, Finish. Shared by all four programs |
 | `selftest-pick.mjs`, `selftest-cardio.mjs`, `selftest-gym.mjs`, `selftest-progress.mjs`, `selftest-own.mjs` | the 1.18 suites: the weight picker's sums (26), cardio and its API (44), the gym's machines in every catalog (15), History / Lifts / Cardio (29), and programs built in the app (47) |
+| `core/match.mjs`, `app/match-view.js`, `selftest-match.mjs` | 1.19, machine match: a bar lift and what that comes to on each of the gym's machines, the card on Reference, and 87 assertions on the rule and on the number turning up in every program |
 | `selftest-flow.mjs` | `node selftest-flow.mjs` — 46 assertions on which step is on screen and when: one open card, a superset's A then B, a circuit's rounds, the rest after a set, the same-day warm-up |
 | `selftest-lists.mjs` | `node selftest-lists.mjs` — 201 assertions on the two programs' real workouts (`core/rx-builtin.mjs`) and the engine run on them |
 | `data/coach.db` | PC data. Git-ignored. **Testing the PC server? Point it at a throwaway file with `COACH_DB=path` — that is the only variable `db.mjs` reads, and any other name silently writes here.** |
@@ -482,6 +483,60 @@ there, so everything logged before 1.18 shows up. (`core/progress.mjs`,
 
 Not built: "a single workout, no program", which was drawn on the mock-up.
 
+## 1.19: machine match
+
+"I bench 135. What do I load on the chest machine?" Until now the answer was *start
+light, find it*, which is honest and no help at the machine. Now eight of the gym's
+machines get a number from the bar lift behind them, and the number always says where
+it came from. (`core/match.mjs`)
+
+| Machine | Worked out from | Published ratio used |
+|---|---|---|
+| Hammer Strength chest press, decline press | Bench press | 0.85 |
+| Leg press | Squat | 1.65 |
+| Hack squat machine | Squat | 1.10 |
+| Hammer Strength belt squat | Squat | 1.30 |
+| Hammer Strength row | Barbell row | 1.10 |
+| Hammer Strength shoulder press | Barbell shoulder press | 1.10 |
+| Hammer Strength seated bicep | Barbell curl | 1.20 |
+
+- **Estimate.** The ratios are from Strength Level's lift-against-lift standards
+  (`strengthlevel.com/strength-standards/<a>-vs-<b>/lb`, read 28 Dec 2026): the
+  machine's standard over the bar lift's, for men, between the Novice and Intermediate
+  rows, rounded down. They compare everyone who logged one lift with everyone who
+  logged the other, on whatever machine each had, so they are a starting point. An
+  estimate comes with a lighter first set (70% of it). The decline press has no table
+  and uses the chest press's. Other sources put these higher or lower; that is why the
+  next line exists.
+- **From your own lifts.** Once the bar lift and the machine have both been done
+  within 60 days of each other, the ratio between those two workouts replaces the
+  table, and the machine's number moves when the bar lift does.
+- Reps are compared through the Epley one-rep-max estimate, the formula the
+  single-lift programs already used: 135 for 10 and 150 for 6 are the same bench.
+- A worked-out number is rounded down to a ten, so it is a load that is quick to make.
+- The numbers are plates only, like every plate machine in the app.
+
+Where it shows:
+
+1. **Reference → Machine match.** Each bar lift with its number (the best set of the
+   last workout with it, or a number typed here when the log has none; a newer workout
+   replaces a typed number), and under it the machines: aim, plates, first set, and
+   *Estimate* or *From your own lifts*. Machines with no bar lift behind them (leg
+   extension, leg curl, calf, pulldown, glute drive) are listed apart with their own
+   last weight.
+2. **Change exercise and the card.** In all four programs and in a program built in the
+   app, a matched machine that has never been done opens at the number instead of
+   "start light". A machine that has its own weight keeps it.
+3. **When the bar lift has moved on.** A card at the machine's own weight says so when
+   his own ratio now puts it 10% or more higher.
+4. **A light set.** A set that lands inside the rep range on less than 80% of the
+   number gets one sentence: *That is light next to your bench press, which says about
+   … here. If you had reps left, go up.* The programs already say "too light" when the
+   reps run past the range; this is for the set that stopped inside it. A published
+   ratio stops being used for this after the machine has been done twice. Daily Grind,
+   Shred, built programs and Full, Fast, Extended say it; the 8-week block (RPE, not
+   failure) does not.
+
 ## The weekly review, and Send to coach
 
 The cards already say what weight to use next time. The **Weekly review** at the top of
@@ -542,7 +597,8 @@ Each row on the list says what weight to start with:
 | Worked out for you | The same move between a bar and two dumbbells | A 225 lb bench is 93 lb a hand, so the 90s |
 | Same plates | A Smith machine, counted as plates only | *45 + 45 each side = 180 lb of plates* |
 | Same total | The same lift on a hex bar | 185 lb on either bar |
-| Start light, find it | Machines and cables: no honest number exists | Pick a weight you are sure of, then adjust |
+| From your bench press | 1.19: one of the gym's machines with a bar lift behind it (see *1.19: machine match*) | *45 + 10 each side = 110 lb of plates* |
+| Start light, find it | Other machines and cables: no honest number exists | Pick a weight you are sure of, then adjust |
 | No weight | Bodyweight | |
 
 The dumbbell rule is the one the Arvo calculator uses: two dumbbells together come to

@@ -20,6 +20,7 @@ import {
 } from './core/rx-engine.mjs';
 import { sevenDayReview } from './core/review.mjs';
 import { progressAll } from './core/progress.mjs';
+import { matchCard, checkTyped } from './core/match.mjs';
 import { checkOwn, nextOwnId, useOwn } from './core/own.mjs';
 import { cardioRow, cardioOn, painOwed, runNote, cardioHead, cardioSub, dayLabel, minutesOf } from './core/cardio.mjs';
 import {
@@ -784,6 +785,24 @@ const routes = {
       d.settings.ownPrograms = next;
       useOwn(next);
       return { ok: true, id, ownPrograms: next };
+    });
+  },
+
+  // ---- machine match (core/match.mjs): a bar lift, and what that is on each machine
+  'GET /api/match': async () => {
+    const d = await doc();
+    return matchCard(rxSnapOf(d), normalizeEquipment(d.settings?.equipment ?? null), todayISO());
+  },
+
+  // The number to work from when the log has none. No weight hands it back.
+  'POST /api/match/set': async (body) => {
+    const w = checkTyped(body.lift, body.weight);
+    return store.update((d) => {
+      d.settings = d.settings ?? {};
+      const all = { ...(d.settings.matchLifts ?? {}) };
+      if (w == null) delete all[body.lift]; else all[body.lift] = { weight: w, date: todayISO() };
+      d.settings.matchLifts = all;
+      return matchCard(rxSnapOf(d), normalizeEquipment(d.settings.equipment ?? null), todayISO());
     });
   },
 

@@ -368,6 +368,8 @@ function pairCard(day, pair) {
   if (machineNote(pair.key)) card.append(el('div', { class: 'small muted', text: machineNote(pair.key) }));
   // A replacement says where its weight came from.
   if (pair.swap?.note) card.append(el('div', { class: 'small muted', text: pair.swap.note }));
+  // The machine's own weight, and the bar lift behind it has gone up since (core/match.mjs).
+  if (pair.matchNote && d.weight === pair.weight) card.append(el('div', { class: 'small flow-match', text: pair.matchNote }));
   // So does a weight carried over from a workout that was never finished.
   if (pair.weightNote && d.weight === pair.weight) card.append(el('div', { class: 'small muted', text: pair.weightNote }));
   // What was logged on this pair last time, where the sets are entered.

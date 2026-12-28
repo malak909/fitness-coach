@@ -368,7 +368,9 @@ ok('the list is for the planned lift', list.planned === 'Bench press' && list.op
 ok('dumbbells first, with the Arvo rule: 225 is the 90s',
   list.options[0].key === liftKey('db_bench') && list.options[0].basis === 'calc' && /90 lb dumbbell in each hand/.test(list.options[0].short), list.options[0].short);
 ok('the Smith machine takes the same plates', opt('smith_bench').basis === 'plates' && /180 lb of plates/.test(opt('smith_bench').short), opt('smith_bench').short);
-ok('a machine gets no number', opt('machine_chest_press').basis === 'test' && opt('machine_chest_press').short === 'Start light, find it');
+// 1.19: the gym's chest machine has the bench behind it (core/match.mjs): 85% of 225 is 190 of plates.
+ok('the chest machine is worked out from the bench', opt('machine_chest_press').basis === 'match'
+  && /^From your bench press: 45 \+ 45 \+ 5 each side = 190 lb of plates/.test(opt('machine_chest_press').short), opt('machine_chest_press').short);
 ok('bodyweight needs no weight', opt('pushup').basis === 'none');
 ok('rows say what equipment they need', opt('db_bench').kit === 'Dumbbells' && opt('smith_bench').kit === 'Smith machine');
 ok('the closest are grouped first', list.options.every((o) => o.group === 'Closest'));
