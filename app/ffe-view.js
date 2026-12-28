@@ -14,6 +14,7 @@ import { swapPanel, swapLines } from './swap-picker.js';
 import { historyBox } from './history.js';
 import { flowToday, loadBox, resetFlow, KIT } from './flow.js';
 import { weightPanel, pickerKind } from './weight-picker.js';
+import { cardioFor } from './cardio.js';
 
 let C = null; // { el, api, toast, render, collapsible, setTopbar }
 export function mountFfe(ctx) { C = ctx; }
@@ -111,6 +112,12 @@ export async function viewFfeToday() {
   setTopbar(day.cycle, '1st move to failure, then the 2nd — same weight');
   const wrap = el('div');
 
+  // Cardio, any day: the form takes the screen while it is open; otherwise
+  // the morning-after question and today's cardio lead the page.
+  const cz = await cardioFor();
+  if (cz.open) { wrap.append(cz.formCard()); return wrap; }
+  for (const n of cz.top) wrap.append(n);
+
   // The workout itself: one step on screen at a time (flow.js). The chips for
   // the other workouts sit behind "Do a different workout".
   if (!day.sessionDone) {
@@ -126,6 +133,7 @@ export async function viewFfeToday() {
       picked: picked != null,
       warmup: day.warmup,
       warmNote: FFE_WARMUP_NOTE,
+      startActions: [() => cz.button()],
       items: day.pairs.map((pair) => pairItem(day, pair)),
       // Only once something is logged: ending an empty workout is a misclick.
       finish: day.progress.setsLogged > 0 && !day.thisWorkoutDone ? {
@@ -176,6 +184,12 @@ export async function viewFfeToday() {
         el('div', { class: 'small muted', text: `${pair.aName}, then ${pair.bName}` }),
       ]));
     }
+    // Extra cardio after lifting goes with today, next to the workout.
+    wrap.append(el('div', { class: 'card' }, [
+      el('div', { class: 'flow-label accent', text: cz.any ? 'More cardio?' : 'Doing cardio after this?' }),
+      el('p', { class: 'small muted', style: 'margin:4px 0 0', text: 'It is saved with today, next to the workout.' }),
+      cz.button({ label: 'Add cardio', after: lastSummary ? `Workout ${lastSummary.workout}` : null }),
+    ]));
     wrap.append(C.collapsible(`Up next: workout ${day.workout}`, preview));
     return wrap;
   }

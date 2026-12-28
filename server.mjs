@@ -23,6 +23,7 @@ import {
   rxDay, rxLogSet, rxEndWorkout, rxSwapList, rxSwapAction, rxPlan, rxProgress, rxWhere,
 } from './core/rx-engine.mjs';
 import { sevenDayReview } from './core/review.mjs';
+import { cardioRow, cardioOn, painOwed, runNote, cardioHead, cardioSub, dayLabel, minutesOf } from './core/cardio.mjs';
 import {
   weeklyReview, scoreGoals, runGate, blockReview, attendance, liftsForWeek, exerciseProgress,
 } from './core/analysis.mjs';
@@ -81,6 +82,21 @@ const putState = (blockId, st) => q.upsertState.run(
 function rxRedecide(blockId, sessionKey, date) {
   const out = rxEndWorkout(fullSnapshot(), { ...rxWhere(sessionKey), date });
   for (const st of out.writes.states) putState(blockId, st);
+}
+
+/** What Today shows about cardio: what is logged for the day, and any morning-after answer owed. */
+function cardioToday(snap, today) {
+  const rows = snap.cardio ?? [];
+  const lastRun = [...rows].reverse().find((c) => c.type === 'run' && c.completed !== 0 && c.date <= today) ?? null;
+  return {
+    date: today,
+    today: cardioOn(snap, today).map((r) => ({
+      id: r.id, head: cardioHead(r), sub: cardioSub(r), note: runNote(rows, r), free: r.free === 1,
+      minutes: minutesOf(r), after: r.after ?? null,
+    })),
+    painOwed: painOwed(snap, today).map((r) => ({ id: r.id, date: r.date, when: dayLabel(r.date), head: cardioHead(r) })),
+    lastRun: lastRun ? { when: dayLabel(lastRun.date), minutes: minutesOf(lastRun), date: lastRun.date } : null,
+  };
 }
 
 /** Everything in the active block, in the plain shape core/ expects. */
@@ -323,6 +339,35 @@ const routes = {
     q.setNextMorningPain.run(int(body.nextMorningPain), int(body.id));
     const snap = snapshot();
     return { ok: true, gate: runGate(snap, weekOf(snap.block.start_date, todayISO()) || 1) };
+  },
+
+  // ---- cardio on any day, in any program (core/cardio.mjs)
+  'GET /api/cardio/today': (_b, url) => cardioToday(fullSnapshot(), url?.searchParams?.get('date') || todayISO()),
+
+  'POST /api/cardio/free': (body) => {
+    const block = requireBlock();
+    let made;
+    try { made = cardioRow(body, todayISO()); } catch (e) { throw Object.assign(e, { status: 400 }); }
+    const info = q.insertFreeCardio.run(
+      block.id, made.date, weekOf(block.start_date, made.date) || 0, made.type, made.detail,
+      made.distance_m, made.duration_sec, made.notes, made.feel, made.after,
+    );
+    const snap = fullSnapshot();
+    const row = snap.cardio.find((c) => c.id === Number(info.lastInsertRowid));
+    return { ok: true, id: row.id, head: cardioHead(row), note: runNote(snap.cardio, row) };
+  },
+
+  'POST /api/cardio/free/edit': (body) => {
+    const row = q.cardioById.get(int(body.id));
+    if (!row) throw Object.assign(new Error('That entry is not in the log any more.'), { status: 404 });
+    if (row.free !== 1) throw Object.assign(new Error('That one is part of the 8-week block. Change it there.'), { status: 400 });
+    if (body.remove) q.deleteCardio.run(row.id);
+    else {
+      const m = Number(body.minutes);
+      if (!Number.isFinite(m) || m <= 0 || m > 600) throw Object.assign(new Error('How many minutes was it?'), { status: 400 });
+      q.updateCardioMinutes.run(Math.round(m * 60), row.id);
+    }
+    return { ok: true };
   },
 
   'GET /api/cardio': () => {

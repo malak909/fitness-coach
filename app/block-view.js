@@ -23,6 +23,7 @@ import { stepperRow, feltPanel, warmupCard, weighInCard } from './ffe-view.js';
 import { liveBreakdown } from './load-line.js';
 import { flowToday, loadBox, resetFlow, restSeconds, KIT } from './flow.js';
 import { weightPanel, pickerKind } from './weight-picker.js';
+import { cardioFor } from './cardio.js';
 import { swapPanel, swapLines } from './swap-picker.js';
 import { historyBox } from './history.js';
 
@@ -98,6 +99,11 @@ export async function viewBlockToday() {
   );
   const wrap = el('div');
 
+  // Cardio logged by hand, on top of what the plan calls for.
+  const cz = await cardioFor({ askPain: false, freeOnly: true });
+  if (cz.open) { wrap.append(cz.formCard()); return wrap; }
+  for (const n of cz.top) wrap.append(n);
+
   const isDone = day.status === 'done';
   const lifting = day.exercises.length > 0 && !day.session.rest && !(isDone && !picked);
   if (!lifting) wrap.append(workoutSwitcher(day));
@@ -128,6 +134,7 @@ export async function viewBlockToday() {
     }
     // The day's cardio often happens after the lifting; keep it loggable.
     if (day.cardio) wrap.append(cardioCard(day));
+    wrap.append(el('div', { class: 'card tight' }, [cz.button({ label: 'Log other cardio' })]));
     const next = await upNextCard(day);
     if (next) wrap.append(next);
     return wrap;
@@ -155,6 +162,7 @@ export async function viewBlockToday() {
     }
     wrap.append(el('div', { class: 'card' }, kids));
     if (day.cardio) wrap.append(cardioCard(day));
+    wrap.append(el('div', { class: 'card tight' }, [cz.button({ label: 'Log a run or other cardio' })]));
     if (next) wrap.append(upNextPreview(next));
     return wrap;
   }
@@ -181,6 +189,7 @@ export async function viewBlockToday() {
       // No note: in this program the warm-up is simply part of the plan.
       warmup: done ? null : day.warmup,
       warmNote: null,
+      startActions: [() => cz.button({ label: 'Log other cardio' })],
       items: day.exercises.map((ex, i) => exItem(day, ex, i)),
       // A lifting day needs at least one set: ending an empty workout is a misclick.
       finish: !done && sets > 0 ? {

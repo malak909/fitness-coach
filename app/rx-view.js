@@ -19,6 +19,7 @@
 import { stepperRow, feltPanel, weighInCard } from './ffe-view.js';
 import { flowToday, loadBox, resetFlow, KIT } from './flow.js';
 import { weightPanel, pickerKind } from './weight-picker.js';
+import { cardioFor } from './cardio.js';
 import { swapPanel, swapLines } from './swap-picker.js';
 import { historyBox } from './history.js';
 import { rxBreakdown, lastSetPlan } from './core/rx-load.mjs';
@@ -77,6 +78,12 @@ export async function viewRxToday(program) {
     : `${day.head.focus} · ${day.head.reps} reps`);
   const wrap = el('div');
 
+  // Cardio, any day: the form takes the screen while it is open; otherwise
+  // the morning-after question and today's cardio lead the page.
+  const cz = await cardioFor();
+  if (cz.open) { wrap.append(cz.formCard()); return wrap; }
+  for (const n of cz.top) wrap.append(n);
+
   if (day.sessionDone) wrap.append(switcher(program, day));
   if (v.lastSummary) wrap.append(summaryCard(v, v.lastSummary));
 
@@ -98,6 +105,12 @@ export async function viewRxToday(program) {
         el('span', { class: 'small muted', style: 'flex:0 0 auto', text: `${s.sets} × ${s.repTarget}` }),
       ]));
     }
+    // Extra cardio after lifting goes with today, next to the workout.
+    wrap.append(el('div', { class: 'card' }, [
+      el('div', { class: 'flow-label accent', text: cz.any ? 'More cardio?' : 'Doing cardio after this?' }),
+      el('p', { class: 'small muted', style: 'margin:4px 0 0', text: 'It is saved with today, next to the workout.' }),
+      cz.button({ label: 'Add cardio', after: v.lastSummary?.label ?? null }),
+    ]));
     wrap.append(collapsible(`Up next: ${day.label}, ${day.head.reps} reps`, preview));
     return wrap;
   }
@@ -126,6 +139,7 @@ export async function viewRxToday(program) {
     picked: v.picked != null,
     warmup: day.warmup,
     warmNote: WARMUP_NOTE,
+    startActions: [() => cz.button()],
     items: day.slots.map((slot) => slotItem(program, day, slot)),
     // Only once something is logged: ending an empty workout is a misclick.
     finish: day.progress.setsLogged > 0 && !day.thisWorkoutDone ? {

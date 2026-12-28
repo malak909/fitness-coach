@@ -162,6 +162,11 @@ for (const [table, column, decl] of [
   // Full, Fast, Extended logs two rep counts per set: the first exercise and
   // the same-weight drop move. Block-mode rows simply leave it NULL.
   ['set_log', 'reps_b', `INTEGER`],
+  // Cardio logged by hand (1.18): which rows those are, how it felt, and
+  // the workout it followed.
+  ['cardio_log', 'free', `INTEGER NOT NULL DEFAULT 0`],
+  ['cardio_log', 'feel', `TEXT`],
+  ['cardio_log', 'after_key', `TEXT`],
 ]) {
   const has = db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === column);
   if (!has) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${decl}`);
@@ -252,7 +257,19 @@ export const q = {
         next_morning_pain, completed, notes)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ),
-  cardioInBlock: db.prepare(`SELECT * FROM cardio_log WHERE block_id = ? ORDER BY date, id`),
+  // Cardio logged by hand, in any program (core/cardio.mjs). It is history,
+  // so it is read across every block, not only the active one.
+  insertFreeCardio: db.prepare(
+    `INSERT INTO cardio_log
+       (block_id, date, week, type, detail, distance_m, duration_sec, completed, notes, free, feel, after_key)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, 1, ?, ?)`,
+  ),
+  cardioById: db.prepare(`SELECT * FROM cardio_log WHERE id = ?`),
+  updateCardioMinutes: db.prepare(`UPDATE cardio_log SET duration_sec = ? WHERE id = ?`),
+  deleteCardio: db.prepare(`DELETE FROM cardio_log WHERE id = ?`),
+  cardioInBlock: db.prepare(
+    `SELECT *, after_key AS "after" FROM cardio_log WHERE block_id = ? OR free = 1 ORDER BY date, id`,
+  ),
   cardioInWeek: db.prepare(
     `SELECT * FROM cardio_log WHERE block_id = ? AND week = ? ORDER BY date, id`,
   ),

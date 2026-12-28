@@ -143,6 +143,7 @@ function afterSet(st, items, hit) {
  *   finish        { label, hint, run: async () => void } or null when nothing is logged yet
  *   reopened      true for a finished workout opened again: every card shown, for fixing
  *   reopenedNote  the sentence that says what fixing a set does
+ *   startActions  [() => element]   in the start card, under Start (log a run instead)
  *   startExtras   [() => element]   under the start card (the week's note, how today works)
  *   endExtras     [() => element]   at the bottom of the workout (cardio, cool-down)
  */
@@ -203,6 +204,7 @@ function build(spec, st, paint) {
         class: 'btn primary wide flow-go', text: 'Start workout',
         onclick: () => { st.started = true; paint(true); },
       }),
+      ...extras(spec.startActions),
       el('button', {
         class: 'flow-link center', text: pickerOpen ? 'Hide the other workouts' : 'Do a different workout',
         'aria-expanded': String(pickerOpen),

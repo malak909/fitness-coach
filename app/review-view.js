@@ -108,6 +108,12 @@ export async function reviewCard() {
     el('div', { class: 'small', text: `This week: ${i.now}` }),
   ]);
   const folds = el('div', { style: 'margin-top:10px' });
+  if (r.cardio?.sessions) {
+    folds.append(fold(el, `Cardio: ${r.cardio.sessions}, ${r.cardio.minutes} minutes`, r.cardio.rows.map((c) => el('div', { class: 'rev-item' }, [
+      el('div', { class: 'small', style: 'font-weight:600', text: c.head }),
+      el('div', { class: 'small muted', text: [c.when, c.sub, c.after ? `after ${c.after}` : null, c.pain != null ? `next morning ${c.pain}/10` : null].filter(Boolean).join(' · ') }),
+    ]))));
+  }
   if (r.pain.length) {
     folds.append(fold(el, `Pain on ${r.pain.length}`, r.pain.map((p) => el('div', { class: 'rev-item' }, [
       el('div', { class: 'small', style: 'font-weight:600', text: p.name }),

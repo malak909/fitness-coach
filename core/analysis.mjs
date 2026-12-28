@@ -304,7 +304,8 @@ export function scoreGoals(snap, { asOfWeek = BLOCK_WEEKS } = {}) {
   const painHit = painAvg != null && painAvg <= 2 && worstFlare < 6;
 
   // 3. Running — 20 min continuous, easy, next-day pain <= 3
-  const runs = snap.cardio.filter((c) => c.type === 'run');
+  // Runs from before this block (week 0: logged by hand earlier) are history, not this block's.
+  const runs = snap.cardio.filter((c) => c.type === 'run' && (c.week ?? 1) >= 1);
   const longRuns = runs.filter(
     (c) => (c.duration_sec || 0) >= 20 * 60 && c.next_morning_pain != null && c.next_morning_pain <= 3,
   );

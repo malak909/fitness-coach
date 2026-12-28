@@ -19,6 +19,7 @@ import {
   rxDay, rxLogSet, rxEndWorkout, rxSwapList, rxSwapAction, rxPlan, rxProgress, rxWhere,
 } from './core/rx-engine.mjs';
 import { sevenDayReview } from './core/review.mjs';
+import { cardioRow, cardioOn, painOwed, runNote, cardioHead, cardioSub, dayLabel, minutesOf } from './core/cardio.mjs';
 import {
   weeklyReview, scoreGoals, runGate, blockReview, attendance, liftsForWeek, exerciseProgress,
 } from './core/analysis.mjs';
@@ -45,6 +46,21 @@ async function requireBlock() {
   const d = await doc();
   if (!d.block) fail('No active block. Start one first.', 409, 'no_block');
   return d;
+}
+
+/** What Today shows about cardio: what is logged for the day, and any morning-after answer owed. */
+function cardioToday(snap, today) {
+  const rows = snap.cardio ?? [];
+  const lastRun = [...rows].reverse().find((c) => c.type === 'run' && c.completed !== 0 && c.date <= today) ?? null;
+  return {
+    date: today,
+    today: cardioOn(snap, today).map((r) => ({
+      id: r.id, head: cardioHead(r), sub: cardioSub(r), note: runNote(rows, r), free: r.free === 1,
+      minutes: minutesOf(r), after: r.after ?? null,
+    })),
+    painOwed: painOwed(snap, today).map((r) => ({ id: r.id, date: r.date, when: dayLabel(r.date), head: cardioHead(r) })),
+    lastRun: lastRun ? { when: dayLabel(lastRun.date), minutes: minutesOf(lastRun), date: lastRun.date } : null,
+  };
 }
 
 // Every program keeps its logs in the one stored document, told apart by how
@@ -156,7 +172,9 @@ const routes = {
       // tapped (or the first bodyweight was logged with no block yet).
       d.sessions = d.sessions.filter((s) => isOtherProgramKey(s.session_key));
       d.states = d.states.filter((s) => isOtherProgramKey(s.exercise_key));
-      d.cardio = []; d.tests = [];
+      d.cardio = (d.cardio ?? []).filter((c) => c.free === 1);
+      for (const c of d.cardio) c.week = weekOf(body.startDate, c.date) || 0;
+      d.tests = [];
       // Today's "change exercise" changes in the other program are not the
       // block's to clear either.
       d.custom = (d.custom ?? []).filter((c) => isOtherProgramKey(c.session_key));
@@ -386,12 +404,48 @@ const routes = {
     return { ok: true, gate: runGate(snapOf(d), week + 1) };
   },
 
+  // The morning after a run. Asked in every program now, so no block needed.
   'POST /api/cardio/pain': async (body) => {
-    const d = await requireBlock();
-    const row = d.cardio.find((c) => c.id === int(body.id));
+    const d = await doc();
+    const row = (d.cardio ?? []).find((c) => c.id === int(body.id));
     if (row) row.next_morning_pain = int(body.nextMorningPain);
     await store.save();
-    return { ok: true, gate: runGate(snapOf(d), weekOf(d.block.start_date, todayISO()) || 1) };
+    return { ok: true, gate: d.block ? runGate(snapOf(d), weekOf(d.block.start_date, todayISO()) || 1) : null };
+  },
+
+  // ---- cardio on any day, in any program (core/cardio.mjs)
+  'GET /api/cardio/today': async (_b, params) => {
+    const d = await doc();
+    const today = params?.get('date') || todayISO();
+    return cardioToday({ cardio: d.cardio ?? [] }, today);
+  },
+
+  'POST /api/cardio/free': async (body) => {
+    const d = await doc();
+    let made;
+    try { made = cardioRow(body, todayISO()); } catch (e) { fail(e.message); }
+    d.cardio = d.cardio ?? [];
+    const row = { id: d.seq++, week: d.block ? (weekOf(d.block.start_date, made.date) || 0) : 0, ...made, created_at: new Date().toISOString() };
+    d.cardio.push(row);
+    d.cardio.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id));
+    await store.save();
+    return { ok: true, id: row.id, head: cardioHead(row), note: runNote(d.cardio, row) };
+  },
+
+  // Fix the minutes, or take a mistaken entry out. Only rows logged by hand.
+  'POST /api/cardio/free/edit': async (body) => {
+    const d = await doc();
+    const row = (d.cardio ?? []).find((c) => c.id === int(body.id));
+    if (!row) fail('That entry is not in the log any more.', 404);
+    if (row.free !== 1) fail('That one is part of the 8-week block. Change it there.');
+    if (body.remove) d.cardio = d.cardio.filter((c) => c !== row);
+    else {
+      const m = Number(body.minutes);
+      if (!Number.isFinite(m) || m <= 0 || m > 600) fail('How many minutes was it?');
+      row.duration_sec = Math.round(m * 60);
+    }
+    await store.save();
+    return { ok: true };
   },
 
   'GET /api/cardio': async () => {

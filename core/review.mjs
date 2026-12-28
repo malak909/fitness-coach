@@ -31,6 +31,7 @@ import { pairByKey } from './ffe.mjs';
 import { SESSIONS, SESSIONS_PER_WEEK } from './plan.mjs';
 import { PROGRAMS } from './programs.mjs';
 import { historyLine, whenLine } from './history.mjs';
+import { cardioWeek } from './cardio.mjs';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -287,7 +288,9 @@ export function sevenDayReview(snap, today, programId = 'ffe') {
 
   const done = log.filter((e) => e.finished).length;
   const expected = expectedPerWeek(programId);
-  const cardio = (snap.cardio ?? []).filter((c) => c.date >= from && c.date <= today && c.completed !== 0).length;
+  // Runs and other cardio, from any program (core/cardio.mjs).
+  const cw = cardioWeek(snap, today);
+  const cardio = cw.sessions;
 
   // ---- what to do, most important first
   const suggestions = [];
@@ -309,25 +312,38 @@ export function sevenDayReview(snap, today, programId = 'ffe') {
     suggestions.push(`${done} of ${expected} workouts finished. ${programName(programId)} is written for ${expected} a week.`);
   }
   for (const r of repeats) suggestions.push(`${r.name} was skipped in ${r.times} workouts. If it is the equipment, use Change exercise instead of leaving it out.`);
+  // A run that left the back or hip sore the next morning.
+  for (const c of cw.rows) {
+    if (c.pain != null && c.pain >= 4) {
+      suggestions.push(`${c.head} on ${c.when} left your back or hip at ${c.pain}/10 the next morning. Keep the next one shorter or easier until that is 3 or less.`);
+    }
+  }
   if (!suggestions.length && log.length) suggestions.push('Nothing to change. Keep going as the cards say.');
+  if (!suggestions.length && cw.sessions) suggestions.push('Nothing to change. Log a workout and the lifts show up here too.');
 
   const counted = [];
   if (up.length) counted.push(`${up.length} up`);
   if (same.length) counted.push(`${same.length} the same`);
   if (down.length) counted.push(`${down.length} down`);
   if (stalled.length) counted.push(`${stalled.length} stalled`);
+  const cardioSay = !cw.sessions ? ''
+    : ` Cardio: ${plural(cw.sessions, 'session')}, ${cw.minutes} minutes.`
+      + (cw.runs.longest != null && cw.runs.bestBefore != null && cw.runs.longest > cw.runs.bestBefore
+        ? ` Longest run yet: ${cw.runs.longest} minutes, up from ${cw.runs.bestBefore}.` : '');
   const headline = !log.length
-    ? 'Nothing logged in the last 7 days.'
+    ? (cw.sessions ? `No workouts in the last 7 days.${cardioSay}` : 'Nothing logged in the last 7 days.')
     : `${plural(done, 'workout')} finished${expected ? ` of ${expected}` : ''}.`
       + (counted.length ? ` Lifts: ${counted.join(', ')}.` : fresh.length ? ' Everything was a first time, so there is nothing to compare yet.' : '')
-      + (pain.length ? ` Pain on ${plural(pain.length, 'lift')}.` : '');
+      + (pain.length ? ` Pain on ${plural(pain.length, 'lift')}.` : '')
+      + cardioSay;
 
   return {
     from, to: today, label: `${shortDate(from)} – ${shortDate(today)}`,
     program: { id: programId, name: programName(programId) },
-    empty: !log.length,
+    empty: !log.length && !cw.sessions,
     headline, suggestions,
     workouts: { done, expected, prevDone, started: unfinished.length, cardio },
+    cardio: cw,
     up, same, down, stalled, fresh, uncompared, pain, skipped, unfinished,
     log,
   };
@@ -356,7 +372,9 @@ export function coachBrief(review, question = '') {
   say('SUMMARY');
   say(`- ${r.headline}`);
   say(`- The week before: ${plural(r.workouts.prevDone, 'workout')} finished.`);
-  if (r.workouts.cardio) say(`- Cardio sessions this week: ${r.workouts.cardio}.`);
+  if (r.cardio?.sessions) {
+    say(`- Cardio this week: ${plural(r.cardio.sessions, 'session')}, ${r.cardio.minutes} minutes (the week before: ${r.cardio.prevMinutes} minutes).`);
+  }
 
   const group = (title, items, line) => {
     if (!items.length) return;
@@ -364,6 +382,8 @@ export function coachBrief(review, question = '') {
     say(title);
     for (const i of items) say(`- ${line(i)}`);
   };
+  group('CARDIO (the pain figure is my back and hip the morning after a run, 0-10)', r.cardio?.rows ?? [],
+    (c) => `${c.when}: ${c.head}${c.sub ? ', ' + c.sub : ''}${c.after ? ', after ' + c.after : ''}${c.pain != null ? `, next morning ${c.pain}/10` : ''}`);
   group('PAIN (0-10; my rule is 4-5 lighten or swap, 6+ stop)', r.pain,
     (p) => `${p.name}: ${p.pain}/10${p.area ? `, ${p.area}` : ''}, ${p.when}`);
   group('STALLED (three workouts in a row with no progress)', r.stalled,
