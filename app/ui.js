@@ -11,6 +11,7 @@ import { mountRx, viewRxToday, viewRxPlan, viewRxProgress } from './rx-view.js';
 import { PROGRAMS, isKnownProgram, isRxId } from './core/programs.mjs';
 import { plateCalcCard } from './calc.js';
 import { mountReview, reviewCard } from './review-view.js';
+import { mountFlow, resetFlow } from './flow.js';
 import { BUILD } from './build-info.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -1279,6 +1280,7 @@ function programCard() {
       try {
         await api('/api/settings', { program: p.id }, 'POST');
         state.program = p.id; state.tab = 'today'; state._ffeTab = null; state.day = null;
+        resetFlow(); // each program's workout starts from its own first screen
         applyProgramTabs();
         toast(p.name + ' is now the program.', 'ok');
         render(true);
@@ -1785,6 +1787,7 @@ async function boot() {
 
 // `equipment` lets a card redo its plate call when the weight is changed.
 const equipment = () => state.equip;
+mountFlow({ el, collapsible });
 mountFfe({ el, api, toast, render, collapsible, setTopbar, equipment });
 mountBlock({ el, api, toast, render, collapsible, setTopbar, dayQuery, equipment });
 mountRx({ el, api, toast, render, collapsible, setTopbar, equipment });

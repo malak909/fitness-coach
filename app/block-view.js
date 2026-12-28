@@ -21,6 +21,7 @@
 
 import { stepperRow, feltPanel, warmupCard, weighInCard } from './ffe-view.js';
 import { liveBreakdown } from './load-line.js';
+import { flowToday, loadBox, resetFlow, restSeconds, KIT } from './flow.js';
 import { swapPanel, swapLines } from './swap-picker.js';
 import { historyBox } from './history.js';
 
@@ -41,7 +42,7 @@ export const SHORT = {
 const FULL_DAY = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday' };
 
 /** Forget the screen's own state — after the block is started over. */
-export function resetBlockView() { draft.clear(); picked = null; lastSummary = null; }
+export function resetBlockView() { draft.clear(); picked = null; lastSummary = null; resetFlow(); }
 
 // What the reps field means for this exercise.
 const unitWord = (ex) => (ex.unit === 's' ? 'Seconds' : ex.unit === 'm' ? 'Meters' : 'Reps');
@@ -65,6 +66,7 @@ function d4(ex) {
       editing: null,
       more: false,
       picking: false, // the "change exercise" list is open
+      how: false,     // "How to do it" is open
     });
   }
   return draft.get(ex.key);
@@ -94,7 +96,9 @@ export async function viewBlockToday() {
   );
   const wrap = el('div');
 
-  wrap.append(workoutSwitcher(day));
+  const isDone = day.status === 'done';
+  const lifting = day.exercises.length > 0 && !day.session.rest && !(isDone && !picked);
+  if (!lifting) wrap.append(workoutSwitcher(day));
 
   // The run gate only moves the runs up when back and hip are 3/10 or less
   // the morning after. That answer has to be asked for, so it is, here.
@@ -153,7 +157,58 @@ export async function viewBlockToday() {
     return wrap;
   }
 
-  // No note: in this program the warm-up is simply part of the plan.
+  // A lifting day: one step on screen at a time (flow.js).
+  if (day.exercises.length) {
+    const sets = day.exercises.reduce((a, e) => a + e.logged.filter((x) => x.kind !== 'warmup').length, 0);
+    const of = day.exercises.reduce((a, e) => a + (e.sets ?? 0), 0);
+    const circuitNote = () => (day.session.circuit ? el('div', { class: 'card tight' }, [
+      el('p', { class: 'small', style: 'margin:0', text:
+        `Circuit — ${day.session.rounds ?? 3} rounds: one set of each exercise in order, then go round again. `
+        + 'Log each set as you do it.' }),
+    ]) : null);
+    const checklist = () => (day.session.checklist ? checklistCard(day) : null);
+    wrap.append(flowToday({
+      id: `block:${day.date}:${day.session.key}`,
+      head: {
+        label: onSchedule ? `Today · ${FULL_DAY[day.session.day] ?? day.session.day}` : 'You opened this one',
+        title: day.session.name,
+        sub: `${day.exercises.length} exercises · ${day.weekLabel} · target RPE ${day.targetRpe}`,
+      },
+      picker: () => workoutSwitcher(day),
+      picked: picked != null,
+      // No note: in this program the warm-up is simply part of the plan.
+      warmup: done ? null : day.warmup,
+      warmNote: null,
+      items: day.exercises.map((ex, i) => exItem(day, ex, i)),
+      // A lifting day needs at least one set: ending an empty workout is a misclick.
+      finish: !done && sets > 0 ? {
+        label: 'Finish workout',
+        hint: `${sets} of ${of} sets logged`,
+        run: async () => {
+          try {
+            lastSummary = await api('/api/session/end', { date: day.date, sessionKey: day.session.key, status: 'done' }, 'POST');
+            toast('Workout saved. Next-time weights are set.', 'ok');
+            draft.clear();
+            resetFlow();
+            picked = null; // back to what today calls for
+            render();
+          } catch (e) { toast(e.message, 'stop'); }
+        },
+      } : null,
+      // Opened from the chips after it was finished: every card, for fixing.
+      reopened: done,
+      reopenedNote: `${day.session.name} is finished. Fixing, deleting or adding a set recalculates its next-time weights.`,
+      startExtras: [circuitNote, checklist],
+      endExtras: [
+        checklist,
+        () => (day.cardio ? cardioCard(day) : null),
+        () => C.collapsible(day.cooldown.title, el('p', { class: 'small', text: day.cooldown.text })),
+      ],
+    }));
+    return wrap;
+  }
+
+  // A recovery or mobility day: a checklist, not sets. The page as it was.
   if (!done) wrap.append(warmupCard(day.warmup, !day.exercises.some((e) => e.logged.length), null));
 
   // Recovery and mobility days are a checklist, not sets.
@@ -230,6 +285,35 @@ export async function viewBlockToday() {
 
   wrap.append(C.collapsible(day.cooldown.title, el('p', { class: 'small', text: day.cooldown.text })));
   return wrap;
+}
+
+// What the flow needs to know about one exercise: where it stands, and its card.
+function exItem(day, ex, i) {
+  const d = d4(ex);
+  const working = ex.logged.filter((s) => s.kind !== 'warmup');
+  const last = working.at(-1);
+  const circuit = !!day.session.circuit;
+  return {
+    id: ex.slotKey ?? ex.key,
+    no: i + 1,
+    title: ex.name,
+    short: ex.name,
+    line: `${ex.sets} sets × ${ex.repTarget}${unitSuffix(ex)}${ex.perSide ? ' per side' : ''}`,
+    sub: hasWeight(ex, ex.weight) && ex.weight != null ? `${fmt(ex.weight)} lb` : null,
+    kit: KIT[ex.load] ?? null,
+    done: ex.setsRemaining === 0,
+    logged: working.length,
+    target: ex.sets,
+    // A circuit goes round: one set of each, then again.
+    group: circuit ? 'circuit' : null,
+    groupLabel: circuit ? 'Circuit' : null,
+    restSec: circuit ? 0 : restSeconds(ex.rest),
+    restWord: ex.rest ? `Rest · ${ex.rest}` : 'Rest',
+    lastLine: last ? `${last.weight != null ? fmt(last.weight) + ' lb × ' : ''}${fmt(last.reps)}${unitSuffix(ex)}` : null,
+    coach: d.coach,
+    loadText: ex.breakdown?.plain ?? (ex.weight != null ? `${fmt(ex.weight)} lb` : null),
+    card: () => exerciseCard(day, ex, i),
+  };
 }
 
 // Open any workout in the block, on any day. Today's is marked; a tick means
@@ -351,15 +435,12 @@ function exerciseCard(day, ex, i) {
 
   card.append(el('div', { class: 'small', style: 'margin-top:4px', text:
     `${ex.sets} sets × ${ex.repTarget}${unitSuffix(ex)}${ex.perSide ? ' per side' : ''} · rest ${ex.rest}` }));
-  if (ex.notes) card.append(el('div', { class: 'small muted', text: ex.notes }));
+  if (ex.notes && d.how) card.append(el('div', { class: 'flow-how' }, [el('p', { text: ex.notes })]));
 
   // What to put on the bar, in gym-floor words — for the weight on the
   // stepper, not only the one the plan opened with (see load-line.js).
   const bd = d.weight === ex.weight ? ex.breakdown : liveBreakdown(ex, d.weight, C.equipment?.());
-  card.append(el('div', {
-    style: 'margin:8px 0 2px;font-size:15px;font-weight:700;color:var(--accent)',
-    text: bd?.plain ?? (d.weight != null ? `${fmt(d.weight)} lb` : 'Pick a weight that feels like RPE 7'),
-  }));
+  card.append(loadBox(bd, hasWeight(ex, d.weight) ? d.weight : null, 'Pick a weight that feels like RPE 7'));
   if (ex.suggested) {
     card.append(el('div', { class: 'small muted', text: 'Suggested start — adjust it until it feels like RPE 7.' }));
   }
@@ -414,9 +495,8 @@ function exerciseCard(day, ex, i) {
 
   if (d.felt) card.append(feltPanel(d, redraw));
 
-  card.append(el('div', { class: 'row', style: 'margin-top:9px' }, [
-    el('button', {
-      class: 'btn primary', text: `Log set ${working.length + 1}`,
+  card.append(el('button', {
+      class: 'btn primary wide', style: 'margin-top:10px', text: `Log set ${working.length + 1}`,
       onclick: async (ev) => {
         if (d.busy) return;
         d.busy = true; ev.target.disabled = true;
@@ -440,10 +520,11 @@ function exerciseCard(day, ex, i) {
         } catch (e) { toast(e.message, 'stop'); }
         d.busy = false;
       },
-    }),
+    }));
+  card.append(el('div', { class: 'flow-minor' }, [
     el('button', {
       class: 'btn sm' + (d.felt ? ' warn' : ''),
-      text: d.felt ? 'never mind' : 'felt off',
+      text: d.felt ? 'Never mind' : 'Felt off',
       onclick: () => { d.felt = d.felt ? null : { areas: new Set(), level: null }; redraw(); },
     }),
     // The equipment is taken: open the list of what to do instead. Only
@@ -452,6 +533,10 @@ function exerciseCard(day, ex, i) {
     ex.canSwap && !ex.swap ? el('button', {
       class: 'btn sm', text: 'Change exercise',
       onclick: () => { d.picking = true; d.felt = null; redraw(); },
+    }) : null,
+    ex.notes ? el('button', {
+      class: 'btn sm', text: d.how ? 'Hide how' : 'How to do it', 'aria-expanded': String(!!d.how),
+      onclick: () => { d.how = !d.how; redraw(); },
     }) : null,
   ]));
   return card;
@@ -585,7 +670,7 @@ function summaryCard(r) {
   const { el } = C;
   const card = el('div', { class: 'card' }, [
     el('div', { class: 'spread' }, [
-      el('h2', { text: 'Next time' }),
+      el('h2', { text: '✓ Finished. Next time:' }),
       el('button', { class: 'btn sm', text: '✕', onclick: (e) => { lastSummary = null; e.target.closest('.card').remove(); } }),
     ]),
     ...(r.summary ?? []).map((s) => el('p', { class: 'small muted', style: 'margin:2px 0', text: s })),

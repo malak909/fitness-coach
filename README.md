@@ -120,15 +120,16 @@ export/import; they do not sync.
 
 ### Node
 
-`start.cmd` and `deploy.cmd` look for Node on your PATH, then in known locations. You
-have no system Node, so they find the copy bundled with your Logitech software:
+`start.cmd`, `deploy.cmd` and `build-apk.cmd` look for Node on your PATH, then in known
+locations. They find the one installed on this PC:
 
 ```
-%LOCALAPPDATA%\Logi\LogiPluginService\PluginHosts\node22\node\node.exe
+%ProgramFiles%\nodejs\node.exe
 ```
 
-That works (v22.23.4, verified) but a Logitech update could remove it. Installing Node
-22+ from <https://nodejs.org> makes both scripts prefer it; nothing else changes.
+That is Node v26.15.1; all thirteen test suites and the build pass on it (checked
+28 Dec 2026). The copy that came with your Logitech software, which the app used at
+first, is gone: a Logitech update removed it.
 
 ## The program it runs
 
@@ -369,7 +370,7 @@ calendar your running is.
 | `core/analysis.mjs` | weekly review, goal scoring, run gate — pure, over a snapshot |
 | `core/engine.mjs` | today's prescription, the live set call, end-of-session |
 | `app/ui.js` | the shell: today, log, review, goals, plan |
-| `app/session.js` | the between-sets screen — one exercise at a time, three taps a set |
+| `app/session.js` | an earlier one-exercise-at-a-time screen, no longer reached; `app/flow.js` replaced it |
 | `app/plates.js` | draws the loaded barbell from the plates core/ chose, and the plate calculator's barbell, hex bar and leg press |
 | `core/platecalc.mjs` | the plate calculator's maths — per-side plates for a weight, the closest loadable weight, lb ↔ kg |
 | `app/calc.js` | the plate calculator card on the Plan tab |
@@ -392,8 +393,44 @@ calendar your running is.
 | `core/review.mjs`, `app/review-view.js` | the weekly review on the Progress tab and the Send to coach text |
 | `selftest-history.mjs` | `node selftest-history.mjs` — 34 assertions on the Last time box (what was logged on a lift before today, in every program) and on the swap list's wording when there is nothing to convert yet |
 | `core/history.mjs`, `app/history.js` | the Last time box on every exercise card: the date, how long ago, and each set as it was logged, with the few times before that one tap away |
+| `app/flow.js` | the workout as one step at a time: the start screen, the warm-up step, the one open card, the rest clock, the Done line, Up next, Finish. Shared by all four programs |
+| `selftest-flow.mjs` | `node selftest-flow.mjs` — 46 assertions on which step is on screen and when: one open card, a superset's A then B, a circuit's rounds, the rest after a set, the same-day warm-up |
 | `selftest-lists.mjs` | `node selftest-lists.mjs` — 201 assertions on the two programs' real workouts (`core/rx-builtin.mjs`) and the engine run on them |
 | `data/coach.db` | PC data. Git-ignored. **Testing the PC server? Point it at a throwaway file with `COACH_DB=path` — that is the only variable `db.mjs` reads, and any other name silently writes here.** |
+
+## The workout, one step at a time
+
+Today used to be every card of the workout at once: the week and workout chips, the
+warm-up, the program's rules, then ten open logging forms in a column. Nothing said
+which card was "now". From 1.17 the same cards are shown through one frame, in all
+four programs:
+
+- **Before you start**: which workout is next, a **Start workout** button, and a short
+  list of what is in it. The chips for the other workouts are behind **Do a different
+  workout**.
+- **Warm-up** is step one. Tick it off or skip it. It is asked once a day.
+- **Now**: one open card, the exercise to do. The weight is a box: the bar drawn with its
+  plates, the number, and the sentence that says what to load. The cue and the "why" are
+  behind **How to do it**.
+- **After a set**: what you just logged, a rest clock, and what comes next with its
+  weight. The clock starts from the program's own rest: no more than 60 seconds in
+  Full, Fast, Extended; the plan's figure in the 8-week block; one minute of cardio
+  between sets in Shortcut to Shred. In a Daily Grind superset A goes straight to B
+  with no rest screen, and the rest comes after B.
+- **Done**: finished exercises fold into one line. Tap it to see or fix their sets.
+- **Up next**: the rest of the workout, three rows at a time. Tap one to jump to it;
+  when it is finished the app goes back to the first unfinished one.
+- **Finish**: when nothing is left the big button is Finish. Before that, **Finish
+  early** is offered once a set is logged.
+
+What gets saved has not changed: the same sets, weights and reps, so the weekly review
+and every "Last time" box read the old log as before. A finished workout opened again
+from the chips shows every card, for fixing. A recovery or mobility day in the 8-week
+block is still its checklist.
+
+The frame is `app/flow.js`. Each program still builds its own cards and talks to its
+own API, and hands the cards over as a list; the frame only decides which one is on
+screen.
 
 ## The weekly review, and Send to coach
 

@@ -16,7 +16,8 @@
 //
 // One file serves both programs; `program` says which ('grind' | 'shred').
 
-import { stepperRow, feltPanel, warmupCard, weighInCard } from './ffe-view.js';
+import { stepperRow, feltPanel, weighInCard } from './ffe-view.js';
+import { flowToday, loadBox, resetFlow, KIT } from './flow.js';
 import { swapPanel, swapLines } from './swap-picker.js';
 import { historyBox } from './history.js';
 import { rxBreakdown, lastSetPlan } from './core/rx-load.mjs';
@@ -48,6 +49,7 @@ function draftOf(v, day, slot) {
       weight: last ? last.weight : slot.weight,
       reps: last?.reps ?? Math.round((slot.repLow + slot.repHigh) / 2),
       picking: false, // the "change exercise" list is open
+      how: false,     // "How to do it" is open
       felt: null,
       coach: null,
       busy: false,
@@ -73,7 +75,7 @@ export async function viewRxToday(program) {
     : `${day.head.focus} · ${day.head.reps} reps`);
   const wrap = el('div');
 
-  wrap.append(switcher(program, day));
+  if (day.sessionDone) wrap.append(switcher(program, day));
   if (v.lastSummary) wrap.append(summaryCard(v, v.lastSummary));
 
   // One workout a day: once today's is finished the page is "done" plus a
@@ -98,74 +100,85 @@ export async function viewRxToday(program) {
     return wrap;
   }
 
-  if (day.weekNote) {
-    wrap.append(el('div', { class: 'card tight' }, [el('p', { class: 'small', style: 'margin:0', text: day.weekNote })]));
-  }
-
-  const fresh = day.progress.setsLogged === 0;
-  wrap.append(warmupCard(day.warmup, fresh, WARMUP_NOTE));
-
-  // How today works, in the program's own terms. Open until the first set.
-  const how = el('div');
-  day.method.forEach((line, i) => how.append(el('p', {
-    class: 'small', style: i === 0 ? 'margin:2px 0 6px;font-weight:600' : 'margin:4px 0', text: i === 0 ? line : '· ' + line,
-  })));
-  wrap.append(collapsible(`Today: ${day.head.reps} reps · ${day.head.techLabel}`, how, fresh));
-
-  if (day.supersets) {
-    // Pairs under one heading, in the order they now stand.
-    const groups = [];
-    for (const s of day.slots) {
-      const last = groups[groups.length - 1];
-      if (last && last.no === s.group) last.slots.push(s);
-      else groups.push({ no: s.group, slots: [s] });
-    }
-    for (const g of groups) {
-      const box = el('div', { class: 'superset' });
-      const a = g.slots[0];
-      box.append(el('div', { class: 'superset-head' }, [
-        el('strong', { text: `Superset ${g.no}` }),
-        el('span', { class: 'small muted', text:
-          `${a.sets} rounds · A, then B with no rest, then rest 30–60 sec` }),
-      ]));
-      for (const s of g.slots) box.append(liftCard(program, day, s));
-      wrap.append(box);
-    }
-  } else {
-    for (const s of day.slots) wrap.append(liftCard(program, day, s));
-  }
-
+  // The workout itself: one step on screen at a time (flow.js).
   const unit = lower(day.unit);
-  if (day.thisWorkoutDone) {
-    wrap.append(el('div', { class: 'card tight' }, [
-      el('p', { class: 'small muted', style: 'margin:0', text:
-        `${day.label} is finished. Fixing, deleting or adding a set works its weights out again.` }),
-    ]));
-  } else if (day.progress.setsLogged > 0) {
+  // How today works, in the program's own terms.
+  const how = () => {
+    const body = el('div');
+    day.method.forEach((line, i) => body.append(el('p', {
+      class: 'small', style: i === 0 ? 'margin:2px 0 6px;font-weight:600' : 'margin:4px 0', text: i === 0 ? line : '· ' + line,
+    })));
+    return body;
+  };
+  const weekNote = () => (day.weekNote
+    ? el('div', { class: 'card tight' }, [el('p', { class: 'small', style: 'margin:0', text: day.weekNote })])
+    : null);
+  wrap.append(flowToday({
+    id: `${program}:${day.week}:${day.n}`,
+    head: {
+      label: day.week === day.next.week && day.n === day.next.n ? 'Next in order' : 'You opened this one',
+      title: day.label,
+      sub: `${day.slots.length} lifts · ${day.head.reps} reps · ${day.head.techLabel}`,
+    },
+    picker: () => switcher(program, day),
+    picked: v.picked != null,
+    warmup: day.warmup,
+    warmNote: WARMUP_NOTE,
+    items: day.slots.map((slot) => slotItem(program, day, slot)),
     // Only once something is logged: ending an empty workout is a misclick.
-    wrap.append(el('div', { class: 'card' }, [
-      el('div', { class: 'spread' }, [
-        el('span', { class: 'small muted', text:
-          `${day.progress.setsLogged} of ${day.progress.setsTotal} sets · ${day.progress.liftsDone} of ${day.progress.liftsTotal} lifts done` }),
-        el('button', {
-          class: 'btn primary', text: `Finish ${unit} ${day.n}`,
-          onclick: async (ev) => {
-            ev.target.disabled = true;
-            try {
-              v.lastSummary = await api('/api/rx/end', { program, week: day.week, n: day.n }, 'POST');
-              v.draft.clear();
-              v.picked = null; // back to the schedule: the next workout is up
-              toast('Workout saved.', 'ok');
-              render();
-            } catch (e) { toast(e.message, 'stop'); ev.target.disabled = false; }
-          },
-        }),
-      ]),
-    ]));
-  }
-
-  wrap.append(collapsible(day.cooldown.title, el('p', { class: 'small', text: day.cooldown.text })));
+    finish: day.progress.setsLogged > 0 && !day.thisWorkoutDone ? {
+      label: `Finish ${unit} ${day.n}`,
+      hint: `${day.progress.setsLogged} of ${day.progress.setsTotal} sets · ${day.progress.liftsDone} of ${day.progress.liftsTotal} lifts done`,
+      run: async () => {
+        try {
+          v.lastSummary = await api('/api/rx/end', { program, week: day.week, n: day.n }, 'POST');
+          v.draft.clear();
+          resetFlow();
+          v.picked = null; // back to the schedule: the next workout is up
+          toast('Workout saved.', 'ok');
+          render();
+        } catch (e) { toast(e.message, 'stop'); }
+      },
+    } : null,
+    reopened: day.thisWorkoutDone,
+    reopenedNote: `${day.label} is finished. Fixing, deleting or adding a set works its weights out again.`,
+    startExtras: [weekNote, () => collapsible(`Today: ${day.head.reps} reps · ${day.head.techLabel}`, how(), true)],
+    endExtras: [
+      () => collapsible(`Today: ${day.head.reps} reps · ${day.head.techLabel}`, how()),
+      () => collapsible(day.cooldown.title, el('p', { class: 'small', text: day.cooldown.text })),
+    ],
+  }));
   return wrap;
+}
+
+// What the flow needs to know about one lift: where it stands, and its card.
+function slotItem(program, day, slot) {
+  const v = screenOf(program);
+  const { d } = draftOf(v, day, slot);
+  const last = slot.logged[slot.logged.length - 1];
+  const w = slot.weight;
+  const paired = slot.group != null;
+  return {
+    id: slot.plannedKey ?? slot.key,
+    no: slot.tag,
+    title: slot.name,
+    short: slot.name,
+    line: `${slot.sets} sets × ${slot.repTarget} reps`,
+    sub: slot.load === 'bw' || slot.load === 'band' || w == null ? null : `${fmt(w)} lb`,
+    kit: KIT[slot.load] ?? null,
+    done: slot.setsRemaining === 0,
+    logged: slot.logged.length,
+    target: slot.sets,
+    // A superset: A, then B with no rest, then rest before the next round.
+    group: paired ? `ss${slot.group}` : null,
+    groupLabel: paired ? `Superset ${slot.group}` : null,
+    restSec: paired ? (slot.pos === 'A' ? 0 : 45) : 60,
+    restWord: paired ? 'Rest · 30 to 60 seconds' : 'Cardio · 1 minute, then the next set',
+    lastLine: last ? `${last.weight != null ? fmt(last.weight) + ' lb × ' : ''}${fmt(last.reps)}${last.weight == null ? ' reps' : ''}` : null,
+    coach: d.coach,
+    loadText: slot.breakdown?.plain ?? (w != null ? `${fmt(w)} lb` : slot.load === 'bw' ? 'Bodyweight' : null),
+    card: () => liftCard(program, day, slot),
+  };
 }
 
 // Open any workout of any week. The schedule still decides what is "next";
@@ -268,15 +281,19 @@ function liftCard(program, day, slot) {
     : 'then rest 30–60 sec';
   card.append(el('div', { class: 'small', style: 'margin-top:4px', text:
     `${slot.sets} sets × ${slot.repTarget} reps · ${then}` }));
-  if (slot.cue) card.append(el('div', { class: 'small muted', text: slot.cue }));
-  if (slot.note) card.append(el('div', { class: 'small muted', text: slot.note }));
+  if (d.how && (slot.cue || slot.note)) {
+    card.append(el('div', { class: 'flow-how' }, [
+      slot.cue ? el('p', { text: slot.cue }) : null,
+      slot.note ? el('p', { text: slot.note }) : null,
+    ]));
+  }
   if (slot.caution) card.append(el('div', { class: 'small warn-text', style: 'margin-top:3px', text: slot.caution }));
 
   // What to load, for the weight on the stepper, not only the one the card
   // opened with: worked out again here, by the same function the engine used.
   const equipment = C.equipment?.() ?? undefined;
   const bd = d.weight === slot.weight ? slot.breakdown : rxBreakdown(slot, d.weight, equipment, slot);
-  card.append(el('div', { style: 'margin:8px 0 2px;font-size:15px;font-weight:700;color:var(--accent)', text: bd.plain }));
+  card.append(loadBox(bd, hasWeight(slot, d.weight) ? d.weight : null, bd?.plain ?? 'Bodyweight'));
   // One line on where that number came from: the sets it was worked out from.
   if (slot.basisNote) card.append(el('div', { class: 'small muted', text: slot.basisNote }));
   if (slot.swap?.note) card.append(el('div', { class: 'small muted', text: slot.swap.note }));
@@ -349,9 +366,8 @@ function liftCard(program, day, slot) {
   if (d.felt) card.append(feltPanel(d, redraw));
 
   const setNo = slot.logged.length + 1;
-  card.append(el('div', { class: 'row', style: 'margin-top:9px' }, [
-    el('button', {
-      class: 'btn primary', text: `Log set ${setNo}`,
+  card.append(el('button', {
+      class: 'btn primary wide', style: 'margin-top:10px', text: `Log set ${setNo}`,
       onclick: async (ev) => {
         if (d.busy) return;
         d.busy = true; ev.target.disabled = true;
@@ -375,15 +391,16 @@ function liftCard(program, day, slot) {
         } catch (e) { toast(e.message, 'stop'); }
         d.busy = false;
       },
-    }),
+    }));
+  card.append(el('div', { class: 'flow-minor' }, [
     el('button', {
       class: 'btn sm' + (d.felt ? ' warn' : ''),
-      text: d.felt ? 'never mind' : 'felt off',
+      text: d.felt ? 'Never mind' : 'Felt off',
       onclick: () => { d.felt = d.felt ? null : { areas: new Set(), level: null }; redraw(); },
     }),
     // Bodyweight: no stepper until weight is added or taken off.
     slot.load === 'bw' && d.weight == null ? el('button', {
-      class: 'btn sm', text: 'add weight',
+      class: 'btn sm', text: 'Add weight',
       onclick: () => { d.weight = 0; redraw(); },
     }) : null,
     // The equipment is taken: open the list of what to do instead. Only
@@ -391,6 +408,10 @@ function liftCard(program, day, slot) {
     slot.canSwap && !slot.swap ? el('button', {
       class: 'btn sm', text: 'Change exercise',
       onclick: () => { d.picking = true; d.felt = null; redraw(); },
+    }) : null,
+    slot.cue || slot.note ? el('button', {
+      class: 'btn sm', text: d.how ? 'Hide how' : 'How to do it', 'aria-expanded': String(!!d.how),
+      onclick: () => { d.how = !d.how; redraw(); },
     }) : null,
   ]));
   return card;

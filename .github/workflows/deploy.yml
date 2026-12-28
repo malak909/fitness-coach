@@ -68,6 +68,9 @@ jobs:
       - name: Check the weekly review and the text for a coach
         run: node selftest-review.mjs
 
+      - name: Check the workout flow, one step on screen at a time
+        run: node selftest-flow.mjs
+
       - name: Make sure no personal details are being published
         run: |
           if grep -rniE 'clay kaserne|wiesbaden|malak' dist/; then

@@ -12,6 +12,7 @@
 import { liveBreakdown } from './load-line.js';
 import { swapPanel, swapLines } from './swap-picker.js';
 import { historyBox } from './history.js';
+import { flowToday, loadBox, resetFlow, KIT } from './flow.js';
 
 let C = null; // { el, api, toast, render, collapsible, setTopbar }
 export function mountFfe(ctx) { C = ctx; }
@@ -33,6 +34,7 @@ function d4(key, pair) {
       // "Something else" is one move, so it has no second count.
       bReps: pair.bName == null ? null : (last?.bReps ?? 6),
       picking: false,                    // the "change exercise" list is open
+      how: false,                        // "How to do it" is open
       felt: null,                        // { areas:Set, level:number } when open
       coach: null,
       busy: false,
@@ -107,6 +109,45 @@ export async function viewFfeToday() {
   setTopbar(day.cycle, '1st move to failure, then the 2nd — same weight');
   const wrap = el('div');
 
+  // The workout itself: one step on screen at a time (flow.js). The chips for
+  // the other workouts sit behind "Do a different workout".
+  if (!day.sessionDone) {
+    if (lastSummary) wrap.append(summaryCard(lastSummary));
+    wrap.append(flowToday({
+      id: `ffe:${day.workout}`,
+      head: {
+        label: day.workout === day.next ? 'Next in order' : 'You opened this one',
+        title: `Workout ${day.workout} of 5`,
+        sub: `${day.pairs.length} exercises · ${day.pairs[0]?.setsTarget ?? 2} sets each · 1st move to failure, then the 2nd`,
+      },
+      picker: () => workoutSwitcher(day),
+      picked: picked != null,
+      warmup: day.warmup,
+      warmNote: FFE_WARMUP_NOTE,
+      items: day.pairs.map((pair) => pairItem(day, pair)),
+      // Only once something is logged: ending an empty workout is a misclick.
+      finish: day.progress.setsLogged > 0 && !day.thisWorkoutDone ? {
+        label: `Finish workout ${day.workout}`,
+        hint: `${day.progress.setsLogged} of ${day.progress.setsTotal} sets · ${day.progress.pairsDone} of ${day.progress.pairsTotal} muscles done`,
+        run: async () => {
+          try {
+            lastSummary = await api('/api/ffe/end', { workout: day.workout }, 'POST');
+            draft.clear();
+            resetFlow();
+            picked = null; // back to the cycle: the next workout is up
+            toast('Workout saved. Next-time weights are set.', 'ok');
+            render();
+          } catch (e) { toast(e.message, 'stop'); }
+        },
+      } : null,
+      // Re-opened a finished workout from the chips: every card, for fixing.
+      reopened: day.thisWorkoutDone,
+      reopenedNote: `Workout ${day.workout} is finished. Fixing, deleting or adding a set recalculates its next-time weights.`,
+      endExtras: [() => C.collapsible(day.cooldown.title, el('p', { class: 'small', text: day.cooldown.text }))],
+    }));
+    return wrap;
+  }
+
   wrap.append(workoutSwitcher(day));
 
   if (lastSummary) {
@@ -137,45 +178,36 @@ export async function viewFfeToday() {
     return wrap;
   }
 
-  wrap.append(warmupCard(day.warmup, day.progress.setsLogged === 0));
-
-  for (const pair of day.pairs) {
-    wrap.append(pairCard(day, pair));
-  }
-
-  // Finish line. Only offered once something is logged — ending an empty
-  // workout is a misclick, not a decision.
-  // Re-opened a finished workout from the switcher: no second Finish button,
-  // just say what fixing a set does.
-  if (day.thisWorkoutDone) {
-    wrap.append(el('div', { class: 'card tight' }, [
-      el('p', { class: 'small muted', style: 'margin:0', text:
-        `Workout ${day.workout} is finished. Fixing, deleting or adding a set recalculates its next-time weights.` }),
-    ]));
-  } else if (day.progress.setsLogged > 0 && !day.sessionDone) {
-    wrap.append(el('div', { class: 'card' }, [
-      el('div', { class: 'spread' }, [
-        el('span', { class: 'small muted', text: `${day.progress.setsLogged} of ${day.progress.setsTotal} sets · ${day.progress.pairsDone} of ${day.progress.pairsTotal} muscles done` }),
-        el('button', {
-          class: 'btn primary', text: `Finish workout ${day.workout}`,
-          onclick: async (ev) => {
-            ev.target.disabled = true;
-            try {
-              const r = await api('/api/ffe/end', { workout: day.workout }, 'POST');
-              lastSummary = r;
-              draft.clear();
-              picked = null; // back to the cycle: the next workout is up
-              toast('Workout saved. Next-time weights are set.', 'ok');
-              render();
-            } catch (e) { toast(e.message, 'stop'); ev.target.disabled = false; }
-          },
-        }),
-      ]),
-    ]));
-  }
-
-  wrap.append(C.collapsible(day.cooldown.title, el('p', { class: 'small', text: day.cooldown.text })));
   return wrap;
+}
+
+// What the flow needs to know about one pair: where it stands, and its card.
+function pairItem(day, pair) {
+  const d = d4(pair.key, pair);
+  const last = pair.logged[pair.logged.length - 1];
+  const single = pair.bName == null;
+  const w = pair.weight;
+  return {
+    id: pair.plannedKey ?? pair.key,
+    no: pair.order,
+    title: pair.muscle,
+    short: pair.muscle,
+    line: single ? pair.aName : `${pair.aName}, then ${pair.bName}`,
+    sub: pair.load === 'bw' || w == null ? null : `${fmt(w)} lb`,
+    kit: KIT[pair.load] ?? null,
+    done: pair.setsRemaining === 0,
+    logged: pair.logged.length,
+    target: pair.setsTarget,
+    group: null,
+    restSec: 60, // the program: no more than 60 seconds between extended sets
+    restWord: 'Rest · no more than 60 seconds',
+    lastLine: !last ? null
+      : single ? `${last.weight != null ? fmt(last.weight) + ' lb × ' : ''}${fmt(last.aReps)} reps`
+        : `${last.weight != null ? fmt(last.weight) + ' lb × ' : ''}${fmt(last.aReps)} on the 1st, ${last.bReps != null ? fmt(last.bReps) + ' on the 2nd' : '2nd not logged'}`,
+    coach: d.coach,
+    loadText: pair.breakdown?.plain ?? (pair.load === 'bw' ? 'No weight' : w != null ? `${fmt(w)} lb` : 'Pick a weight that fails at 12–15 reps'),
+    card: () => pairCard(day, pair),
+  };
 }
 
 // Open any of the five workouts. The cycle still decides what is "next"; this
@@ -291,10 +323,8 @@ function pairCard(day, pair) {
     card.append(moveLine('1st', pair.aName, 'Until you can\'t do another rep — aim to fail at 12–15'));
     card.append(moveLine('2nd', pair.bName, 'Straight away: same weight, no rest, until you can\'t do another'));
   }
-  if (pair.why) {
-    card.append(el('div', { class: 'small', style: 'margin-top:4px;padding:6px 9px;border-left:3px solid var(--accent);background:var(--panel-2, rgba(127,127,127,.08));border-radius:4px' }, [
-      el('strong', { text: 'Why the 2nd move works: ' }), pair.why,
-    ]));
+  if (pair.why && d.how) {
+    card.append(el('div', { class: 'flow-how' }, [el('p', {}, [el('strong', { text: 'Why the 2nd move works: ' }), pair.why])]));
   }
   if (pair.caution) card.append(el('div', { class: 'small warn-text', style: 'margin-top:3px', text: pair.caution }));
 
@@ -304,10 +334,7 @@ function pairCard(day, pair) {
   const bd = d.weight === pair.weight
     ? pair.breakdown
     : liveBreakdown(pair, d.weight, C.equipment?.());
-  card.append(el('div', {
-    style: 'margin:8px 0 2px;font-size:15px;font-weight:700;color:var(--accent)',
-    text: bd ? bd.plain : (d.weight != null ? `${fmt(d.weight)} lb` : 'Pick a weight that fails at 12–15 reps'),
-  }));
+  card.append(loadBox(bd, pair.load === 'bw' ? null : d.weight, 'Pick a weight that fails at 12–15 reps'));
   // A replacement says where its weight came from.
   if (pair.swap?.note) card.append(el('div', { class: 'small muted', text: pair.swap.note }));
   // So does a weight carried over from a workout that was never finished.
@@ -368,9 +395,8 @@ function pairCard(day, pair) {
 
   if (d.felt) card.append(feltPanel(d, redraw));
 
-  card.append(el('div', { class: 'row', style: 'margin-top:9px' }, [
-    el('button', {
-      class: 'btn primary', text: `Log set ${pair.logged.length + 1}`,
+  card.append(el('button', {
+      class: 'btn primary wide', style: 'margin-top:10px', text: `Log set ${pair.logged.length + 1}`,
       onclick: async (ev) => {
         if (d.busy) return;
         d.busy = true; ev.target.disabled = true;
@@ -393,10 +419,11 @@ function pairCard(day, pair) {
         } catch (e) { toast(e.message, 'stop'); }
         d.busy = false;
       },
-    }),
+    }));
+  card.append(el('div', { class: 'flow-minor' }, [
     el('button', {
       class: 'btn sm' + (d.felt ? ' warn' : ''),
-      text: d.felt ? 'never mind' : 'felt off',
+      text: d.felt ? 'Never mind' : 'Felt off',
       onclick: () => { d.felt = d.felt ? null : { areas: new Set(), level: null }; redraw(); },
     }),
     // The equipment is taken: open the list of what to do instead. Only
@@ -405,6 +432,10 @@ function pairCard(day, pair) {
     pair.canSwap && !pair.swap ? el('button', {
       class: 'btn sm', text: 'Change exercise',
       onclick: () => { d.picking = true; d.felt = null; redraw(); },
+    }) : null,
+    pair.why ? el('button', {
+      class: 'btn sm', text: d.how ? 'Hide how' : 'How to do it', 'aria-expanded': String(!!d.how),
+      onclick: () => { d.how = !d.how; redraw(); },
     }) : null,
   ]));
 
@@ -461,7 +492,7 @@ function summaryCard(r) {
   const { el } = C;
   const card = el('div', { class: 'card' }, [
     el('div', { class: 'spread' }, [
-      el('h2', { text: `Workout ${r.workout} — next time` }),
+      el('h2', { text: `✓ Workout ${r.workout} is finished` }),
       el('button', { class: 'btn sm', text: '✕', onclick: (e) => { lastSummary = null; e.target.closest('.card').remove(); } }),
     ]),
     ...r.summary.map((s) => el('p', { class: 'small muted', style: 'margin:2px 0', text: s })),
