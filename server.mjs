@@ -701,6 +701,8 @@ const routes = {
     equipment: storedEquipment(),
     defaults: DEFAULT_EQUIPMENT,
     program: setting('program', 'ffe'),
+    // Programs taken off the Programs tab. Hidden, never deleted.
+    hiddenPrograms: (() => { try { const v = JSON.parse(setting('hiddenPrograms', '[]')); return Array.isArray(v) ? v : []; } catch { return []; } })(),
   }),
 
   'POST /api/settings': (body) => {

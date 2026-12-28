@@ -13,6 +13,8 @@ import { plateCalcCard } from './calc.js';
 import { mountReview, reviewCard } from './review-view.js';
 import { mountFlow, resetFlow } from './flow.js';
 import { mountCardio, resetCardio } from './cardio.js';
+import { mountPrograms, viewPrograms } from './programs-view.js';
+import { swapReference } from './core/reference.mjs';
 import { BUILD } from './build-info.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -128,10 +130,10 @@ async function render(force) {
     try {
       const id = state.program;
       const views = rx
-        ? { today: () => viewRxToday(id), plan: () => viewRxPlanTab(id), progress: () => viewRxProgress(id) }
+        ? { today: () => viewRxToday(id), plan: () => viewRxPlanTab(id), progress: () => viewRxProgress(id), programs: viewPrograms }
         : id === 'ffe'
-          ? { today: viewFfeToday, plan: viewFfePlanTab, progress: viewFfeProgress }
-          : { today: viewBlockToday, plan: viewBlockPlanTab, progress: viewBlockProgress };
+          ? { today: viewFfeToday, plan: viewFfePlanTab, progress: viewFfeProgress, programs: viewPrograms }
+          : { today: viewBlockToday, plan: viewBlockPlanTab, progress: viewBlockProgress, programs: viewPrograms };
       const node = await (views[state.tab] ?? views.today)();
       // The weekly review leads the Progress tab in every program. It is an
       // extra: if it cannot be built, the rest of the tab still shows.
@@ -1261,8 +1263,10 @@ async function loadEquip() {
 // ideas: do today's workout, read the program, see where the weights stand.
 function applyProgramTabs() {
   const tabs = $('#tabs');
-  // Both programs use the same three tabs.
-  const defs = [['today', 'Today'], ['plan', 'Plan'], ['progress', 'Progress']];
+  // Every program has the same four tabs. Today is for doing, Progress for
+  // looking back, Programs for choosing, Reference (the old Plan tab) for
+  // looking things up.
+  const defs = [['today', 'Today'], ['progress', 'Progress'], ['programs', 'Programs'], ['plan', 'Reference']];
   if (!defs.some((d) => d[0] === state.tab)) state.tab = 'today';
   tabs.innerHTML = '';
   for (const [k, label] of defs) {
@@ -1270,8 +1274,54 @@ function applyProgramTabs() {
   }
 }
 
-// Switch between the programs the app knows (core/programs.mjs). Workouts are
-// keyed differently per program, so flipping back and forth loses nothing.
+// Reference is for looking things up: after the calculator come the lists
+// (what to do instead), then the program's own rules and workouts.
+function referenceExtras(wrap, programId) {
+  setTopbar('Reference', `${PROGRAMS.find((p) => p.id === programId)?.name ?? ''} · look things up`);
+  const cards = [swapReferenceCard(programId)].filter(Boolean);
+  const calc = wrap.firstElementChild;
+  if (calc) calc.after(...cards); else wrap.prepend(...cards);
+}
+
+// "What to do instead", whole: every Change exercise option, by body part.
+function swapReferenceCard(programId) {
+  let sections = [];
+  try { sections = swapReference(programId); } catch { return null; }
+  if (!sections.length) return null;
+  const body = el('div');
+  body.append(el('p', { class: 'small muted', style: 'margin:2px 0 6px', text:
+    'Everything Change exercise can offer. On a card the list is shorter: the closest matches for that one exercise, each with its starting weight.' }));
+  for (const s of sections) {
+    const d = el('details', { class: 'rev-fold' }, [el('summary', { text: `${s.title} · ${s.rows.length}` })]);
+    for (const r of s.rows) {
+      d.append(el('div', { class: 'rev-item' }, [
+        el('div', { class: 'small', style: 'font-weight:600', text: r.name }),
+        [r.kit, r.tag].filter(Boolean).length ? el('div', { class: 'small muted', text: [r.kit, r.tag].filter(Boolean).join(' · ') }) : null,
+      ]));
+    }
+    if (s.note) d.append(el('div', { class: 'small muted', style: 'margin:4px 0', text: s.note }));
+    body.append(d);
+  }
+  return collapsible('What to do instead', body);
+}
+
+// Change the program the app runs (core/programs.mjs). Workouts are keyed
+// differently per program, so flipping back and forth loses nothing.
+async function switchProgram(id) {
+  if (state.program === id) return;
+  const p = PROGRAMS.find((x) => x.id === id) ?? { id, name: id };
+  try {
+    await api('/api/settings', { program: id }, 'POST');
+    state.program = id; state.tab = 'today'; state._ffeTab = null; state.day = null;
+    resetFlow(); // each program's workout starts from its own first screen
+    resetCardio();
+    applyProgramTabs();
+    toast(p.name + ' is now the program.', 'ok');
+    render(true);
+  } catch (e) { toast(e.message, 'stop'); }
+}
+
+// (The chips this replaced. Kept only until nothing calls it.)
 function programCard() {
   const pick = (p) => el('button', {
     class: 'chip sm' + (state.program === p.id ? ' sel' : ''), text: p.name,
@@ -1303,7 +1353,7 @@ function programCard() {
 async function viewRxPlanTab(program) {
   await loadEquip();
   const wrap = await viewRxPlan(program, calcCard());
-  wrap.prepend(programCard());
+  referenceExtras(wrap, program);
   wrap.append(await dataCard());
   wrap.append(versionCard());
   return wrap;
@@ -1312,8 +1362,7 @@ async function viewRxPlanTab(program) {
 async function viewFfePlanTab() {
   await loadEquip();
   const wrap = await viewFfePlan(calcCard());
-  // Same place on both programs: the switch is the first thing on Plan.
-  wrap.prepend(programCard());
+  referenceExtras(wrap, 'ffe');
   wrap.append(await dataCard());
   wrap.append(versionCard());
   return wrap;
@@ -1328,9 +1377,8 @@ async function viewBlockPlanTab() {
   const wrap = await viewPlan();
   const dates = await blockDatesCard();
   if (dates) wrap.prepend(dates);
-  // Same place on both programs: right under the program switch.
   wrap.prepend(calcCard());
-  wrap.prepend(programCard());
+  referenceExtras(wrap, 'block');
   wrap.append(versionCard());
   return wrap;
 }
@@ -1791,6 +1839,7 @@ async function boot() {
 const equipment = () => state.equip;
 mountFlow({ el, collapsible });
 mountCardio({ el, api, toast, render });
+mountPrograms({ el, api, toast, render, setTopbar, program: () => state.program, switchProgram });
 mountFfe({ el, api, toast, render, collapsible, setTopbar, equipment });
 mountBlock({ el, api, toast, render, collapsible, setTopbar, dayQuery, equipment });
 mountRx({ el, api, toast, render, collapsible, setTopbar, equipment });

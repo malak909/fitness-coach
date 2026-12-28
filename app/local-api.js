@@ -748,6 +748,8 @@ const routes = {
       // Which program the app runs. Full, Fast, Extended is the one in use;
       // the 8-week block stays available behind this switch.
       program: d.settings?.program ?? 'ffe',
+      // Programs taken off the Programs tab. Hidden, never deleted.
+      hiddenPrograms: Array.isArray(d.settings?.hiddenPrograms) ? d.settings.hiddenPrograms : [],
     };
   },
 

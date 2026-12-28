@@ -855,3 +855,12 @@ button.flow-link.center { display: block; width: 100%; min-height: var(--tap); m
 .wpick-cell span { font-size: 11.5px; color: var(--muted); }
 .wpick-cell:active { background: var(--line); }
 .wpick-cell.sel { border: 2px solid var(--accent); color: var(--accent); }
+
+/* ---- the Programs tab ---- */
+.prog-row { gap: 8px; }
+.prog-more {
+  appearance: none; flex: 0 0 auto; width: 36px; min-height: var(--tap); border: 0; background: none;
+  color: var(--muted); font-size: 22px; line-height: 1; cursor: pointer; border-radius: 8px;
+}
+.prog-more:active { background: var(--panel-2); }
+#tabs button span { font-size: 13.5px; }
