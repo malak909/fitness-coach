@@ -19,6 +19,7 @@ import {
   rxDay, rxLogSet, rxEndWorkout, rxSwapList, rxSwapAction, rxPlan, rxProgress, rxWhere,
 } from './core/rx-engine.mjs';
 import { sevenDayReview } from './core/review.mjs';
+import { progressAll } from './core/progress.mjs';
 import { cardioRow, cardioOn, painOwed, runNote, cardioHead, cardioSub, dayLabel, minutesOf } from './core/cardio.mjs';
 import {
   weeklyReview, scoreGoals, runGate, blockReview, attendance, liftsForWeek, exerciseProgress,
@@ -649,6 +650,9 @@ const routes = {
 
   // The weekly review: the last seven days, every program, read by fixed
   // rules (core/review.mjs). Also what "Send to coach" is built from.
+  // History, each lift over time, and cardio, for the Progress tab.
+  'GET /api/progress/all': async () => progressAll(rxSnapOf(await doc())),
+
   'GET /api/weekly': async (_b, params) => {
     const d = await doc();
     return sevenDayReview(rxSnapOf(d), params?.get('date') || todayISO(), params?.get('program') || d.settings?.program || 'ffe');

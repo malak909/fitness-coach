@@ -14,6 +14,7 @@ import { mountReview, reviewCard } from './review-view.js';
 import { mountFlow, resetFlow } from './flow.js';
 import { mountCardio, resetCardio } from './cardio.js';
 import { mountPrograms, viewPrograms } from './programs-view.js';
+import { mountProgress, progressSection, resetProgress } from './progress-view.js';
 import { swapReference } from './core/reference.mjs';
 import { GYM_MACHINES } from './core/gym.mjs';
 import { BUILD } from './build-info.js';
@@ -139,6 +140,8 @@ async function render(force) {
       // The weekly review leads the Progress tab in every program. It is an
       // extra: if it cannot be built, the rest of the tab still shows.
       if (state.tab === 'progress') {
+        // Then the look-back lists: History, Lifts, Cardio. Same rule.
+        try { node.prepend(await progressSection()); } catch { /* the tab without them */ }
         try { node.prepend(await reviewCard()); } catch { /* the tab without it */ }
       }
       view.innerHTML = '';
@@ -1858,6 +1861,7 @@ const equipment = () => state.equip;
 mountFlow({ el, collapsible });
 mountCardio({ el, api, toast, render });
 mountPrograms({ el, api, toast, render, setTopbar, program: () => state.program, switchProgram });
+mountProgress({ el, api });
 mountFfe({ el, api, toast, render, collapsible, setTopbar, equipment });
 mountBlock({ el, api, toast, render, collapsible, setTopbar, dayQuery, equipment });
 mountRx({ el, api, toast, render, collapsible, setTopbar, equipment });

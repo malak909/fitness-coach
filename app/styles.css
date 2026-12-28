@@ -864,3 +864,13 @@ button.flow-link.center { display: block; width: 100%; min-height: var(--tap); m
 }
 .prog-more:active { background: var(--panel-2); }
 #tabs button span { font-size: 13.5px; }
+
+/* ---- Progress: History, Lifts, Cardio (app/progress-view.js) ---- */
+.flow-no.done { border-color: var(--ok); color: var(--ok); }
+.prog-dir { flex: 0 0 auto; font-weight: 800; font-size: 16px; color: var(--muted); }
+.prog-dir.ok { color: var(--ok); } .prog-dir.warn { color: var(--warn); }
+.prog-chart { display: flex; align-items: flex-end; gap: 7px; height: 128px; margin: 12px 0 4px; }
+.prog-col { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 3px; }
+.prog-col strong { font-size: 12px; font-variant-numeric: tabular-nums; }
+.prog-col i { width: 100%; border-radius: 4px 4px 0 0; background: var(--accent); }
+.prog-col span { font-size: 10.5px; color: var(--muted); white-space: nowrap; }

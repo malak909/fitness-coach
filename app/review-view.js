@@ -153,8 +153,6 @@ export async function reviewCard() {
     el('div', { class: 'small muted', text:
       `${e.finished ? 'Finished' : e.inProgress ? 'In progress' : 'Not finished'} · ${e.lifts.length} lift${e.lifts.length === 1 ? '' : 's'} logged` }),
   ]))));
-  card.append(folds);
-
   // ---- Send to coach
   const brief = () => coachBrief(r, question);
   const preview = el('pre', { class: 'rev-pre', text: brief() });
@@ -165,7 +163,7 @@ export async function reviewCard() {
   ask.value = question;
   ask.addEventListener('input', () => { question = ask.value; preview.textContent = brief(); });
 
-  card.append(el('div', { class: 'rev-send' }, [
+  const send = el('div', { class: 'rev-send' }, [
     el('div', { class: 'small', style: 'font-weight:600', text: 'Want a second opinion?' }),
     el('p', { class: 'small muted', style: 'margin:2px 0 8px', text:
       'The app only follows fixed rules. Send this week to a coach who can think about it: '
@@ -181,6 +179,10 @@ export async function reviewCard() {
     fold(el, 'See what gets sent', [preview]),
     el('p', { class: 'small muted', style: 'margin:6px 0 0', text:
       'Nothing leaves this phone until you tap Send or Copy.' }),
-  ]));
+  ]);
+  // The headline and "What to do" are the review. The evidence and the coach
+  // text sit one tap down, so History, Lifts and Cardio are not pushed off
+  // the screen by them.
+  card.append(fold(el, 'The whole week, and Send to coach', [folds, send]));
   return card;
 }

@@ -68,8 +68,8 @@ function painOf(row) {
   return best;
 }
 
-const working = (s) => (s.sets ?? []).filter((r) => (r.kind ?? 'working') !== 'warmup' && r.reps != null);
-const asSets = (rows) => [...rows]
+export const working = (s) => (s.sets ?? []).filter((r) => (r.kind ?? 'working') !== 'warmup' && r.reps != null);
+export const asSets = (rows) => [...rows]
   .sort((a, b) => (a.set_index ?? 0) - (b.set_index ?? 0))
   .map((r) => ({ weight: r.weight ?? null, reps: r.reps, repsB: r.reps_b ?? null }));
 
@@ -84,7 +84,7 @@ function expectedPerWeek(programId) {
  * Which workout a logged session was, what was on its list that day (swaps
  * included), and how to finish it if it was left open.
  */
-function describe(snap, s) {
+export function describe(snap, s) {
   const key = String(s.session_key);
   try {
     if (key.startsWith('ffe_w')) {
@@ -124,7 +124,7 @@ function describe(snap, s) {
 }
 
 /** A name for a logged key that is on nobody's list today (older data, an added lift). */
-function nameOfKey(key) {
+export function nameOfKey(key) {
   try {
     const pair = pairByKey(key);
     if (pair) return `${pair.muscle}: ${pair.a.name}, then ${pair.b.name}`;
@@ -133,7 +133,7 @@ function nameOfKey(key) {
 }
 
 /** The best set of a workout on one lift: by estimated one-rep max, or by reps with no weight. */
-function bestOf(sets) {
+export function bestOf(sets) {
   let top = null;
   for (const s of sets) {
     if (!(s.reps > 0)) continue;
