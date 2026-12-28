@@ -171,9 +171,15 @@ const CATALOG = {
       prog(1, 'Dumbbells', { move: 'bench', impl: 'db' }),
       add('chest_smith', 'Smith machine', 'Reverse-grip Smith press', 'Smith bench press', 'plate_machine',
         W.reverseGrip, { sides: 2, move: 'bench', impl: 'smith' }),
-      add('chest_machine', 'Chest press machine', 'Reverse-grip machine chest press', 'Machine chest press', 'machine',
+      // Tony's gym: Hammer Strength plate machines, a peg each side (core/gym.mjs).
+      add('chest_machine', 'Hammer Strength chest press', 'Reverse-grip machine chest press', 'Machine chest press', 'plate_machine',
         'Palms up puts the upper chest to work with your triceps at a weak angle. '
-        + 'Turning your hands over lets the whole chest, shoulders and triceps push, so the same weight goes again.'),
+        + 'Turning your hands over lets the whole chest, shoulders and triceps push, so the same weight goes again.',
+        { sides: 2 }),
+      add('chest_decline', 'Hammer Strength decline press', 'Reverse-grip decline machine press', 'Decline machine press', 'plate_machine',
+        'Palms up takes your triceps out of it, so the lower chest works at a disadvantage. '
+        + 'Turning your hands over lets the chest and triceps press together, so the same weight goes again.',
+        { sides: 2 }),
       add('chest_pushup', 'No equipment', 'Feet-on-bench push-up', 'Push-up', 'bw',
         'Feet up puts more of your bodyweight on your hands and shifts it to the upper chest. '
         + 'Feet on the floor takes weight off, so you can keep going.'),
@@ -190,6 +196,11 @@ const CATALOG = {
       prog(1, 'Pulldown machine'),
       prog(3, 'Pulldown machine'),
       prog(2, 'Cables'),
+      add('back_hs_pulldown', 'Hammer Strength pulldown', 'Machine pulldown, elbows out wide', 'Machine pulldown, elbows tucked in',
+        'plate_machine',
+        'Elbows out wide leaves the upper back and lats doing the pull. '
+        + 'Tucking your elbows in lets the biceps help and the lats pull at their strongest angle.',
+        { sides: 2 }),
       add('back_pullup', 'Pull-up bar or assisted machine', 'Wide-grip pull-up', 'Chin-up', 'bw',
         'A wide overhand grip leaves the lats doing most of the pull. Underhand brings your biceps in as a strong helper.'),
     ]],
@@ -198,10 +209,11 @@ const CATALOG = {
       prog(5, 'Barbell'),
       add('back_cable_row', 'Cable row', 'Seated cable row, wide overhand grip', 'Seated cable row, underhand grip',
         'machine', W.overUnder),
-      add('back_row_machine', 'Row machine, chest on the pad', 'Machine row, wide overhand grip',
-        'Machine row, palms facing in', 'machine',
+      add('back_row_machine', 'Hammer Strength row, chest on the pad', 'Machine row, wide overhand grip',
+        'Machine row, palms facing in', 'plate_machine',
         'A wide overhand grip makes the upper back pull with your elbows out. '
-        + 'Palms in brings the elbows down to your sides, where the lats and biceps are strongest.'),
+        + 'Palms in brings the elbows down to your sides, where the lats and biceps are strongest.',
+        { sides: 2 }),
     ]],
   ],
 
@@ -219,7 +231,12 @@ const CATALOG = {
       add('legs_leg_press', 'Leg press', 'Leg press, feet low and close', 'Leg press, feet high and wide',
         'plate_machine', W.feet, { sides: 2 }),
       add('legs_hack', 'Hack squat machine', 'Hack squat, feet low and close', 'Hack squat, feet high and wide',
-        'machine', W.feet),
+        'plate_machine', W.feet, { sides: 2 }),
+      add('legs_belt', 'Hammer Strength belt squat, kinder to the back', 'Belt squat, feet close', 'Belt squat, feet wide',
+        'plate_machine',
+        'Feet close keeps your knees travelling forward, so the quads do most of it. '
+        + 'A wide stance brings the hips and inner thighs in, so the same weight moves again.',
+        { sides: 2 }),
       prog(3, 'Cables'),
     ]],
     ['Deadlift, lunge and leg curl', [
@@ -230,10 +247,11 @@ const CATALOG = {
         + 'The deadlift lets the knees bend and the quads and glutes join in.',
         { bar: 'trap', move: 'rdl_deadlift', impl: 'hex', caution: SPINE }),
       prog(4, 'Dumbbells'),
-      add('legs_leg_curl', 'Leg curl machine, kinder to the back', 'Leg curl, toes pointed', 'Leg curl, toes pulled up',
-        'machine',
+      add('legs_leg_curl', 'Hammer Strength kneeling leg curl, kinder to the back', 'Kneeling leg curl, toes pointed',
+        'Kneeling leg curl, toes pulled up', 'plate_machine',
         'With your toes pointed the calves cannot help, so the hamstrings curl alone. '
-        + 'Pulling your toes up lets the calves join in, so the same weight keeps moving.'),
+        + 'Pulling your toes up lets the calves join in, so the same weight keeps moving.',
+        { sides: 2 }),
     ]],
   ],
 
@@ -246,10 +264,11 @@ const CATALOG = {
       prog(2, 'Cables'),
       add('shoulders_cable', 'Cables', 'Cable lateral raise', 'Cable upright row', 'machine',
         'Lateral raises isolate the side delts with a long arm. The upright row bends the elbows and brings in the traps.'),
-      add('shoulders_machine', 'Shoulder press machine', 'Machine shoulder press, palms forward',
-        'Machine shoulder press, palms facing in', 'machine',
+      add('shoulders_machine', 'Hammer Strength shoulder press', 'Machine shoulder press, palms forward',
+        'Machine shoulder press, palms facing in', 'plate_machine',
         'Palms forward keeps your elbows out wide, where the side delts do most of the work. '
-        + 'Palms in brings the elbows forward so the front delts and upper chest help.'),
+        + 'Palms in brings the elbows forward so the front delts and upper chest help.',
+        { sides: 2 }),
     ]],
   ],
 
@@ -309,8 +328,8 @@ const CATALOG = {
       add('biceps_db_reverse', 'Dumbbells, no bench needed', 'Dumbbell reverse curl', 'Dumbbell curl', 'db', W.palmsDownUp),
       // A fixed curl bar or an EZ bar: the total is the number, so no plate call.
       add('biceps_bar', 'Barbell or EZ bar', 'Reverse curl', 'Curl', 'plain', W.palmsDownUp),
-      add('biceps_machine', 'Curl machine', 'Machine curl, overhand grip', 'Machine curl, underhand grip', 'machine',
-        W.palmsDownUp),
+      add('biceps_machine', 'Hammer Strength seated bicep', 'Machine curl, overhand grip', 'Machine curl, underhand grip',
+        'plate_machine', W.palmsDownUp, { sides: 2 }),
     ]],
   ],
 
@@ -517,7 +536,10 @@ const LOW_BACK = 'harder on the low back';
 
 export const BLOCK_SWAPS = {
   // ---- Lower A
-  box_squat: [['leg_press', 'own'], ['hack_squat', 'test', { label: 'Hack squat machine' }], ['smith_box_squat', 'test']],
+  box_squat: [
+    ['leg_press', 'own'], ['hack_squat', 'test', { label: 'Hack squat machine' }], ['belt_squat', 'test'],
+    ['smith_box_squat', 'test'],
+  ],
   db_rdl: [['hex_bar_rdl', 'total'], ['back_extension', 'none'], ['bb_rdl', 'total', { flag: LOW_BACK }]],
   rfe_split_squat: [['split_squat', 'same'], ['step_ups', 'own'], ['walking_lunge', 'same']],
   leg_curl: [['leg_curl_other', 'test'], ['ball_leg_curl', 'none'], ['glute_ham_raise', 'none']],
@@ -546,15 +568,18 @@ export const BLOCK_SWAPS = {
     ['db_rdl', 'own'], ['back_extension', 'none'],
     ['conventional_dl', 'total', { label: 'Straight-bar deadlift', flag: LOW_BACK }],
   ],
-  leg_press: [['box_squat', 'own'], ['hack_squat', 'test', { label: 'Hack squat machine' }], ['smith_squat', 'test']],
-  hip_thrust: [['hip_thrust_other', 'test'], ['db_glute_bridge', 'test'], ['back_extension', 'none']],
+  leg_press: [
+    ['box_squat', 'own'], ['hack_squat', 'test', { label: 'Hack squat machine' }], ['belt_squat', 'test'],
+    ['smith_squat', 'test'],
+  ],
+  hip_thrust: [['glute_drive', 'test'], ['hip_thrust_other', 'test'], ['db_glute_bridge', 'test'], ['back_extension', 'none']],
   step_ups: [['rfe_split_squat', 'own'], ['split_squat', 'same'], ['walking_lunge', 'same']],
   suitcase_carry: [['farmer_carry', 'own'], ['side_plank', 'none']],
   copenhagen: [['side_plank', 'none'], ['hip_adduction', 'test']],
   // ---- Upper B
   pullup: [['lat_pulldown', 'own'], ['chinup', 'none', { label: 'Chin-up, assisted if needed' }]],
   db_bench: [
-    ['db_incline_press', 'own'], ['machine_chest_press', 'test'], ['pushup', 'none'],
+    ['db_incline_press', 'own'], ['machine_chest_press', 'test'], ['hs_decline_press', 'test'], ['pushup', 'none'],
     ['bb_bench', 'calc', { flag: 'harder on the shoulder' }],
   ],
   seated_cable_row: [['chest_supported_row', 'own'], ['row_machine', 'test'], ['db_row', 'test', { label: 'One-arm dumbbell row' }]],

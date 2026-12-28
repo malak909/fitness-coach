@@ -15,6 +15,7 @@ import { historyBox } from './history.js';
 import { flowToday, loadBox, resetFlow, KIT } from './flow.js';
 import { weightPanel, pickerKind } from './weight-picker.js';
 import { cardioFor } from './cardio.js';
+import { machineNote } from './core/gym.mjs';
 
 let C = null; // { el, api, toast, render, collapsible, setTopbar }
 export function mountFfe(ctx) { C = ctx; }
@@ -363,6 +364,8 @@ function pairCard(day, pair) {
     : liveBreakdown(pair, d.weight, C.equipment?.());
   card.append(loadBox(bd, pair.load === 'bw' ? null : d.weight, 'Pick a weight that fails at 12–15 reps',
     pk && !done ? () => { d.weighing = true; d.felt = null; redraw(); } : null));
+  // One of the gym's plate machines: which one, and what it starts at.
+  if (machineNote(pair.key)) card.append(el('div', { class: 'small muted', text: machineNote(pair.key) }));
   // A replacement says where its weight came from.
   if (pair.swap?.note) card.append(el('div', { class: 'small muted', text: pair.swap.note }));
   // So does a weight carried over from a workout that was never finished.

@@ -65,6 +65,8 @@ const BY_LOAD = {
   bar:      { pct: 0.35, min: 45 },
   db:       { each: 20 },
   machine:  { lb: 50 },
+  // A plate machine with a peg each side: one 25 a side, on the light side.
+  plate_machine: { lb: 50 },
   landmine: { lb: 25 },
   bw:       { none: true },
   band:     { none: true },

@@ -505,7 +505,7 @@ console.log(process.exitCode ? '\nFAILURES above (leg press).' : 'Leg press chec
   await api('/api/ffe/end', { date: '2027-07-28', workout: 5 }, 'POST');
 
   const list = await api(`/api/ffe/swaps?date=${D}&workout=5&pair=${bench}`);
-  ok('the bench card lists what to do instead', list.options.length === 7 && list.muscle === 'Chest', `${list.options.length} options`);
+  ok('the bench card lists what to do instead', list.options.length === 8 && list.muscle === 'Chest', `${list.options.length} options`);
   ok('dumbbells first, at the 90s for a 225 bench', /90 lb dumbbell in each hand/.test(list.options[0].short), list.options[0].short);
 
   await api('/api/ffe/swap', { date: D, workout: 5, pairKey: bench, action: 'swap', optionKey: list.options[0].key }, 'POST');
@@ -542,7 +542,7 @@ console.log(process.exitCode ? '\nFAILURES above (leg press).' : 'Leg press chec
     (await api('/api/export')).custom.some((c) => c.session_key === 'ffe_w5' && c.kind === 'other'));
   const fri = '2027-08-06';
   const opts = await api(`/api/session/swaps?date=${fri}&session=upperB&for=db_bench`);
-  ok('the block card lists its replacements', opts.options.map((o) => o.key).join() === 'db_incline_press,machine_chest_press,pushup,bb_bench', opts.options.map((o) => o.key).join());
+  ok('the block card lists its replacements', opts.options.map((o) => o.key).join() === 'db_incline_press,machine_chest_press,hs_decline_press,pushup,bb_bench', opts.options.map((o) => o.key).join());
   await api('/api/session/exercise', { date: fri, sessionKey: 'upperB', action: 'swap', exerciseKey: 'machine_chest_press', replaces: 'db_bench' }, 'POST');
   let b = (await api(`/api/day?date=${fri}&session=upperB`)).exercises[1];
   ok('a machine swaps in with no number', b.key === 'machine_chest_press' && b.weight === null && b.swap?.basis === 'test' && b.breakdown.plain === 'Start light and find it', `${b.key} ${b.weight}`);

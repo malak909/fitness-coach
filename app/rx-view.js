@@ -20,6 +20,7 @@ import { stepperRow, feltPanel, weighInCard } from './ffe-view.js';
 import { flowToday, loadBox, resetFlow, KIT } from './flow.js';
 import { weightPanel, pickerKind } from './weight-picker.js';
 import { cardioFor } from './cardio.js';
+import { machineNote } from './core/gym.mjs';
 import { swapPanel, swapLines } from './swap-picker.js';
 import { historyBox } from './history.js';
 import { rxBreakdown, lastSetPlan } from './core/rx-load.mjs';
@@ -322,6 +323,8 @@ function liftCard(program, day, slot) {
   const bd = d.weight === slot.weight ? slot.breakdown : rxBreakdown(slot, d.weight, equipment, slot);
   card.append(loadBox(bd, hasWeight(slot, d.weight) ? d.weight : null, bd?.plain ?? 'Bodyweight',
     pk && (!allDone || d.more) ? () => { d.weighing = true; d.felt = null; redraw(); } : null));
+  // One of the gym's plate machines: which one, and what it starts at.
+  if (machineNote(slot.key)) card.append(el('div', { class: 'small muted', text: machineNote(slot.key) }));
   // One line on where that number came from: the sets it was worked out from.
   if (slot.basisNote) card.append(el('div', { class: 'small muted', text: slot.basisNote }));
   if (slot.swap?.note) card.append(el('div', { class: 'small muted', text: slot.swap.note }));

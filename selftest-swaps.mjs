@@ -45,9 +45,9 @@ eq('and the hex bar\'s own weight is used', convertLoad('bar', 185, 'hex', { key
 
 // ------------------------------------------------------------- the FFE list
 const rows = Object.values(FFE_SWAPS).flat();
-eq('73 options on the list', rows.length, 73);
+eq('76 options on the list', rows.length, 76);
 eq('47 of them are pairs already in the program', rows.filter((r) => r.from).length, 47);
-eq('26 are additions', rows.filter((r) => r.id).length, 26);
+eq('29 are additions', rows.filter((r) => r.id).length, 29);
 {
   // Every program pair is on the list once.
   const seen = new Map();
@@ -61,7 +61,10 @@ eq('26 are additions', rows.filter((r) => r.id).length, 26);
   ok('every addition says why its 2nd move works, or is a calf pair',
     rows.filter((r) => r.id).every((r) => r.toes || (typeof r.why === 'string' && r.why.length > 30)));
   ok('numbers match the review page: chest 4 is the chest press machine', FFE_SWAPS.Chest[3].id === 'chest_machine');
-  ok('legs 11 is the leg curl machine', FFE_SWAPS.Legs[10].id === 'legs_leg_curl');
+  ok('legs 12 is the leg curl machine, after the belt squat joined the squats', FFE_SWAPS.Legs[11].id === 'legs_leg_curl' && FFE_SWAPS.Legs[5].id === 'legs_belt');
+  ok('the gym\'s plate machines are loaded as plates, a peg each side',
+    ['chest_machine', 'chest_decline', 'back_hs_pulldown', 'back_row_machine', 'legs_hack', 'legs_belt', 'legs_leg_curl', 'shoulders_machine', 'biceps_machine']
+      .every((id) => { const r = rows.find((x) => x.id === id); return r && r.load === 'plate_machine' && r.sides === 2; }));
   ok('no addition calls the 2nd move a drop', !rows.some((r) => /\bdrop\b/i.test(`${r.a} ${r.b} ${r.why}`)));
 }
 
@@ -95,14 +98,14 @@ const mon = '2026-12-14';
 const chest5 = pairKey(5, 'Chest');
 {
   const list = ffeSwapList(snap, { date: mon, workout: 5, pairKey: chest5 });
-  eq('the bench card offers seven other chest pairs', list.options.length, 7);
+  eq('the bench card offers eight other chest pairs', list.options.length, 8);
   ok('the same kind of move first: dumbbells on top', list.options[0].key === pairKey(1, 'Chest'), list.options[0].name);
-  ok('then the Smith machine, the machine and push-ups',
-    list.options.slice(1, 4).map((o) => o.kit).join() === 'Smith machine,Chest press machine,No equipment');
-  ok('flyes come after the presses', list.options.slice(4).every((o) => o.group === 'Fly'));
+  ok('then the Smith machine, the two plate machines and push-ups',
+    list.options.slice(1, 5).map((o) => o.kit).join() === 'Smith machine,Hammer Strength chest press,Hammer Strength decline press,No equipment');
+  ok('flyes come after the presses', list.options.slice(5).every((o) => o.group === 'Fly'));
   ok('the bench itself is not offered', !list.options.some((o) => o.key === chest5));
   ok('with nothing lifted yet, the dumbbells are a test set', list.options[0].basis === 'test', list.options[0].short);
-  ok('push-ups need no weight', list.options[3].basis === 'none');
+  ok('push-ups need no weight', list.options[4].basis === 'none');
 }
 
 // Bench 225 for two sets and finish, so the bench has a number to carry.
@@ -321,11 +324,11 @@ blkEnd(fri, 'upperB');
 const benchBefore = blk.states.find((s) => s.exercise_key === 'db_bench').working_weight;
 {
   const list = blockSwapList(blk, { date: fri2, sessionKey: 'upperB', exerciseKey: 'db_bench' });
-  eq('the dumbbell bench offers four replacements', list.options.map((o) => o.key), ['db_incline_press', 'machine_chest_press', 'pushup', 'bb_bench']);
+  eq('the dumbbell bench offers five replacements', list.options.map((o) => o.key), ['db_incline_press', 'machine_chest_press', 'hs_decline_press', 'pushup', 'bb_bench']);
   ok('another day\'s lift says which day', list.options[0].kit === 'From Upper A', list.options[0].kit);
   ok('a machine gets no number', list.options[1].basis === 'test' && list.options[1].short === 'Start light, find it');
-  ok('a push-up has no weight', list.options[2].basis === 'none');
-  const bb = list.options[3];
+  ok('a push-up has no weight', list.options[3].basis === 'none');
+  const bb = list.options[4];
   const want = Math.floor((benchBefore * 2 / 0.83 - 45) / 5) * 5 + 45;
   ok('the barbell is worked out from the dumbbells', bb.basis === 'calc' && bb.short.includes(`= ${want} lb`), bb.short);
   ok('and is flagged', bb.flag === 'harder on the shoulder');

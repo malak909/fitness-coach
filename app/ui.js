@@ -15,6 +15,7 @@ import { mountFlow, resetFlow } from './flow.js';
 import { mountCardio, resetCardio } from './cardio.js';
 import { mountPrograms, viewPrograms } from './programs-view.js';
 import { swapReference } from './core/reference.mjs';
+import { GYM_MACHINES } from './core/gym.mjs';
 import { BUILD } from './build-info.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -1278,9 +1279,26 @@ function applyProgramTabs() {
 // (what to do instead), then the program's own rules and workouts.
 function referenceExtras(wrap, programId) {
   setTopbar('Reference', `${PROGRAMS.find((p) => p.id === programId)?.name ?? ''} · look things up`);
-  const cards = [swapReferenceCard(programId)].filter(Boolean);
+  const cards = [gymMachinesCard(), swapReferenceCard(programId)].filter(Boolean);
   const calc = wrap.firstElementChild;
   if (calc) calc.after(...cards); else wrap.prepend(...cards);
+}
+
+// The plate machines in the gym, and what each starts at before any plates.
+function gymMachinesCard() {
+  const body = el('div');
+  body.append(el('p', { class: 'small muted', style: 'margin:2px 0 6px', text:
+    'All of these take plates, a peg each side. The app counts the plates you add, not the machine\'s own starting weight, the same as the leg press.' }));
+  for (const m of GYM_MACHINES) {
+    body.append(el('div', { class: 'rev-item' }, [
+      el('div', { class: 'spread' }, [
+        el('span', { class: 'small', style: 'font-weight:600;flex:1', text: m.name }),
+        el('span', { class: 'small muted', style: 'flex:0 0 auto', text: m.start != null ? `starts at ${m.start} lb` : 'start weight not known' }),
+      ]),
+      el('div', { class: 'small muted', text: m.note ? `${m.area} · ${m.note}` : m.area }),
+    ]));
+  }
+  return collapsible(`Your gym's machines · ${GYM_MACHINES.length}`, body);
 }
 
 // "What to do instead", whole: every Change exercise option, by body part.

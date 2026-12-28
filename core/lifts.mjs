@@ -53,7 +53,7 @@ const CATALOG = [
     lift('db_bench', 'Dumbbell bench press', 'db', 'Dumbbells', { move: 'bench', impl: 'db' }),
     lift('smith_bench', 'Smith machine bench press', 'plate_machine', 'Smith machine',
       { ...smith, move: 'bench', impl: 'smith' }),
-    lift('machine_chest_press', 'Chest press machine', 'machine', 'Chest press machine'),
+    lift('machine_chest_press', 'Chest press machine', 'plate_machine', 'Hammer Strength chest press', smith),
     lift('reverse_grip_bench', 'Reverse-grip bench press', 'bar', 'Barbell', {
       cue: 'Underhand grip, palms toward your face, a little wider than your shoulders. Use a spotter or the safety bars.',
     }),
@@ -72,6 +72,7 @@ const CATALOG = [
       { ...smith, move: 'decline_press', impl: 'smith' }),
     lift('decline_db_press', 'Decline dumbbell press', 'db', 'Dumbbells', { move: 'decline_press', impl: 'db' }),
     lift('decline_bench', 'Decline bench press', 'bar', 'Barbell', { move: 'decline_press', impl: 'bar' }),
+    lift('decline_press_machine', 'Decline press machine', 'plate_machine', 'Hammer Strength decline press', smith),
   ], ['dips', 'machine_chest_press']),
   G('chest_fly', 'Chest fly', [
     lift('db_flye', 'Dumbbell flye', 'db', 'Dumbbells'),
@@ -138,7 +139,7 @@ const CATALOG = [
   G('row_seated', 'Seated row', [
     lift('seated_cable_row', 'Seated cable row', 'machine', 'Cable row'),
     lift('seated_cable_row_wide', 'Seated cable row (wide-grip)', 'machine', 'Cable row'),
-    lift('row_machine', 'Row machine, chest on the pad', 'machine', 'Row machine'),
+    lift('row_machine', 'Row machine, chest on the pad', 'plate_machine', 'Hammer Strength row', smith),
   ], ['incline_db_row', 'one_arm_db_row']),
   G('pulldown', 'Pulldown', [
     lift('lat_pulldown', 'Lat pulldown', 'machine', 'Pulldown machine'),
@@ -146,7 +147,7 @@ const CATALOG = [
     lift('reverse_grip_pulldown', 'Reverse-grip lat pulldown', 'machine', 'Pulldown machine'),
     lift('neutral_grip_pulldown', 'Close-grip pulldown, palms facing in', 'machine', 'Pulldown machine'),
     lift('behind_neck_pulldown', 'Behind the neck lat pulldown', 'machine', 'Pulldown machine', { caution: NECK }),
-    lift('pulldown_machine', 'Machine pulldown', 'machine', 'Plate or pin pulldown machine'),
+    lift('pulldown_machine', 'Machine pulldown', 'plate_machine', 'Hammer Strength pulldown', smith),
     lift('pullup', 'Pull-up, assisted if needed', 'bw', 'Pull-up bar or assisted machine'),
   ]),
   G('straight_arm', 'Straight-arm pulldown', [
@@ -163,7 +164,7 @@ const CATALOG = [
     lift('db_alt_shoulder_press', 'Dumbbell alternating shoulder press', 'db', 'Dumbbells', { move: 'ohp', impl: 'db' }),
     lift('smith_shoulder_press', 'Smith machine shoulder press', 'plate_machine', 'Smith machine',
       { ...smith, move: 'ohp', impl: 'smith' }),
-    lift('machine_shoulder_press', 'Shoulder press machine', 'machine', 'Shoulder press machine'),
+    lift('machine_shoulder_press', 'Shoulder press machine', 'plate_machine', 'Hammer Strength shoulder press', smith),
   ]),
   G('lateral_raise', 'Lateral raise', [
     lift('db_lateral_raise', 'Dumbbell lateral raise', 'db', 'Dumbbells'),
@@ -250,7 +251,8 @@ const CATALOG = [
     lift('smith_squat', 'Smith machine squat', 'plate_machine', 'Smith machine',
       { ...smith, move: 'squat', impl: 'smith', caution: SPINE }),
     lift('leg_press', 'Leg press', 'plate_machine', 'Leg press', smith),
-    lift('hack_squat_machine', 'Hack squat machine', 'machine', 'Hack squat machine'),
+    lift('hack_squat_machine', 'Hack squat machine', 'plate_machine', 'Hack squat machine', smith),
+    lift('belt_squat', 'Belt squat', 'plate_machine', 'Hammer Strength belt squat', smith),
     lift('bb_hack_squat', 'Barbell hack squat', 'bar', 'Barbell', {
       caution: SPINE,
       cue: 'The bar starts on the floor behind your legs. Stand up with it, back flat, like a deadlift from behind.',
@@ -272,11 +274,12 @@ const CATALOG = [
     lift('db_reverse_lunge', 'Dumbbell reverse lunge', 'db', 'Dumbbells'),
   ], ['leg_press', 'leg_extension']),
   G('leg_ext', 'Leg extension', [
-    lift('leg_extension', 'Leg extension', 'machine', 'Leg extension machine'),
+    lift('leg_extension', 'Leg extension', 'plate_machine', 'Hammer Strength leg extension', smith),
   ], ['leg_press', 'hack_squat_machine', 'db_squat', 'step_up']),
   G('leg_curl', 'Leg curl', [
     lift('lying_leg_curl', 'Lying leg curl', 'machine', 'Leg curl machine'),
     lift('seated_leg_curl', 'Seated leg curl', 'machine', 'Leg curl machine'),
+    lift('kneeling_leg_curl', 'Kneeling leg curl', 'plate_machine', 'Hammer Strength kneeling leg curl', smith),
     lift('ball_leg_curl', 'Exercise-ball leg curl', 'bw', 'Exercise ball'),
   ], ['db_rdl', 'back_extension']),
   G('lower_back', 'Lower back', [
@@ -297,7 +300,7 @@ const CATALOG = [
     lift('one_leg_calf_raise', 'One-leg calf raise on a step', 'bw', 'No equipment'),
   ]),
   G('calf_seated', 'Calf raise, seated', [
-    lift('seated_calf_raise', 'Seated calf raise', 'machine', 'Seated calf machine'),
+    lift('seated_calf_raise', 'Seated calf raise', 'plate_machine', 'Hammer Strength seated calf', smith),
     lift('smith_seated_calf_raise', 'Smith machine seated calf raise', 'plate_machine', 'Smith machine', {
       ...smith,
       cue: 'Sit on a bench with the padded bar across your knees and the balls of your feet on a plate or step.',
@@ -338,7 +341,7 @@ const CATALOG = [
     lift('high_cable_curl', 'High cable curl', 'machine', 'Cables', {
       cue: 'Between two high pulleys, arms out to your sides. Curl the handles toward your ears.',
     }),
-    lift('curl_machine', 'Curl machine', 'machine', 'Curl machine'),
+    lift('curl_machine', 'Curl machine', 'plate_machine', 'Hammer Strength seated bicep', smith),
   ], ['db_curl', 'incline_db_curl']),
   G('hammer', 'Hammer and reverse curl', [
     lift('hammer_curl', 'Hammer curl', 'db', 'Dumbbells'),

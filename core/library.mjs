@@ -37,9 +37,9 @@ export const LIBRARY = {
       + 'Stop at the first shoulder twinge.',
   },
   machine_chest_press: {
-    key: 'machine_chest_press', name: 'Machine chest press',
+    key: 'machine_chest_press', name: 'Hammer Strength chest press',
     sets: 3, repLow: 8, repHigh: 12,
-    load: 'machine', unit: 'reps', region: 'upper',
+    load: 'plate_machine', sides: 2, unit: 'reps', region: 'upper',
   },
   dips: {
     key: 'dips', name: 'Dip (assisted if needed)',
@@ -125,12 +125,12 @@ export const LIBRARY = {
   leg_extension: {
     key: 'leg_extension', name: 'Leg extension',
     sets: 3, repLow: 10, repHigh: 15,
-    load: 'machine', unit: 'reps', region: 'lower',
+    load: 'plate_machine', sides: 2, unit: 'reps', region: 'lower',
   },
   hack_squat: {
     key: 'hack_squat', name: 'Hack squat',
     sets: 3, repLow: 8, repHigh: 12,
-    load: 'machine', unit: 'reps', region: 'lower',
+    load: 'plate_machine', sides: 2, unit: 'reps', region: 'lower',
   },
   back_extension: {
     key: 'back_extension', name: 'Back extension',
@@ -215,9 +215,25 @@ export const LIBRARY = {
     load: 'db', unit: 'reps', region: 'lower',
   },
   leg_curl_other: {
-    key: 'leg_curl_other', name: 'Leg curl on the other machine',
+    key: 'leg_curl_other', name: 'Hammer Strength kneeling leg curl',
     sets: 3, repLow: 10, repHigh: 12,
-    load: 'machine', unit: 'reps', region: 'lower',
+    load: 'plate_machine', sides: 2, unit: 'reps', region: 'lower',
+  },
+  // Tony's gym (core/gym.mjs): plate machines the block had no row for.
+  belt_squat: {
+    key: 'belt_squat', name: 'Hammer Strength belt squat',
+    sets: 3, repLow: 8, repHigh: 12,
+    load: 'plate_machine', sides: 2, unit: 'reps', region: 'lower',
+  },
+  glute_drive: {
+    key: 'glute_drive', name: 'Hammer Strength glute drive',
+    sets: 3, repLow: 8, repHigh: 12,
+    load: 'plate_machine', sides: 2, unit: 'reps', region: 'lower',
+  },
+  hs_decline_press: {
+    key: 'hs_decline_press', name: 'Hammer Strength decline press',
+    sets: 3, repLow: 8, repHigh: 12,
+    load: 'plate_machine', sides: 2, unit: 'reps', region: 'upper',
   },
   ball_leg_curl: {
     key: 'ball_leg_curl', name: 'Stability-ball leg curl',
@@ -256,14 +272,14 @@ export const LIBRARY = {
     load: 'db', unit: 'reps', region: 'upper',
   },
   machine_shoulder_press: {
-    key: 'machine_shoulder_press', name: 'Machine shoulder press, palms facing in',
+    key: 'machine_shoulder_press', name: 'Hammer Strength shoulder press, palms facing in',
     sets: 4, repLow: 6, repHigh: 10,
-    load: 'machine', unit: 'reps', region: 'upper',
+    load: 'plate_machine', sides: 2, unit: 'reps', region: 'upper',
   },
   row_machine: {
-    key: 'row_machine', name: 'Row machine, seated or plate-loaded',
+    key: 'row_machine', name: 'Hammer Strength row, chest on the pad',
     sets: 4, repLow: 8, repHigh: 12,
-    load: 'machine', unit: 'reps', region: 'upper',
+    load: 'plate_machine', sides: 2, unit: 'reps', region: 'upper',
   },
   incline_db_row: {
     key: 'incline_db_row', name: 'Incline dumbbell row, chest on the bench',
@@ -351,9 +367,9 @@ export const LIBRARY = {
     load: 'bar', unit: 'reps', region: 'upper',
   },
   curl_machine: {
-    key: 'curl_machine', name: 'Curl machine',
+    key: 'curl_machine', name: 'Hammer Strength seated bicep curl',
     sets: 2, repLow: 10, repHigh: 12,
-    load: 'machine', unit: 'reps', region: 'upper',
+    load: 'plate_machine', sides: 2, unit: 'reps', region: 'upper',
   },
   // ---- core
   band_pallof: {

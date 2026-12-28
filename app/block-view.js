@@ -24,6 +24,7 @@ import { liveBreakdown } from './load-line.js';
 import { flowToday, loadBox, resetFlow, restSeconds, KIT } from './flow.js';
 import { weightPanel, pickerKind } from './weight-picker.js';
 import { cardioFor } from './cardio.js';
+import { machineNote } from './core/gym.mjs';
 import { swapPanel, swapLines } from './swap-picker.js';
 import { historyBox } from './history.js';
 
@@ -464,6 +465,8 @@ function exerciseCard(day, ex, i) {
   const bd = d.weight === ex.weight ? ex.breakdown : liveBreakdown(ex, d.weight, C.equipment?.());
   card.append(loadBox(bd, hasWeight(ex, d.weight) ? d.weight : null, 'Pick a weight that feels like RPE 7',
     pk && (!allDone || d.more) ? () => { d.weighing = true; d.felt = null; redraw(); } : null));
+  // One of the gym's plate machines: which one, and what it starts at.
+  if (machineNote(ex.key)) card.append(el('div', { class: 'small muted', text: machineNote(ex.key) }));
   if (ex.suggested) {
     card.append(el('div', { class: 'small muted', text: 'Suggested start — adjust it until it feels like RPE 7.' }));
   }
