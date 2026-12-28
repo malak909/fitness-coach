@@ -240,9 +240,9 @@ public class MainActivity extends ComponentActivity {
 
         /** Keeps a page-supplied name from escaping the Downloads folder. */
         private String sanitize(String name) {
-            if (name == null || name.isEmpty()) return "fitness-coach-backup.json";
+            if (name == null || name.isEmpty()) return "next-set-backup.json";
             String cleaned = name.replaceAll("[^A-Za-z0-9._-]", "_");
-            return cleaned.isEmpty() ? "fitness-coach-backup.json" : cleaned;
+            return cleaned.isEmpty() ? "next-set-backup.json" : cleaned;
         }
 
         private void toast(String message) {

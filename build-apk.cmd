@@ -2,7 +2,7 @@
 setlocal enabledelayedexpansion
 cd /d "%~dp0"
 
-rem Builds the Android app end to end and drops FitnessCoach.apk in this folder.
+rem Builds the Android app end to end and drops NextSet.apk in this folder.
 
 call :findnode
 if not defined NODE_EXE (
@@ -46,14 +46,14 @@ pushd android
 call .\gradlew.bat assembleRelease --console=plain -q || (popd & goto :fail)
 popd
 
-copy /y "android\app\build\outputs\apk\release\app-release.apk" "FitnessCoach.apk" >nul
+copy /y "android\app\build\outputs\apk\release\app-release.apk" "NextSet.apk" >nul
 
 echo.
-echo   Done:  %CD%\FitnessCoach.apk
+echo   Done:  %CD%\NextSet.apk
 echo.
 echo   To put it on your phone, either:
 echo     - plug in the phone with USB debugging on, then run:  install-apk.cmd
-echo     - or copy FitnessCoach.apk to the phone and tap it
+echo     - or copy NextSet.apk to the phone and tap it
 echo.
 pause
 exit /b 0

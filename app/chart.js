@@ -58,7 +58,7 @@ export function lineChart(points, { field = 'weight', height = 170, label = 'lb'
 
   if (drawn.length > 1) {
     parts.push(
-      `<polyline fill="none" stroke="#4f9cf9" stroke-width="2.5" stroke-linejoin="round"`
+      `<polyline fill="none" stroke="#0f7a36" stroke-width="2.5" stroke-linejoin="round"`
       + ` stroke-linecap="round" points="${drawn.map((p) => `${p.cx.toFixed(1)},${p.cy.toFixed(1)}`).join(' ')}"/>`,
     );
   }
@@ -68,9 +68,9 @@ export function lineChart(points, { field = 'weight', height = 170, label = 'lb'
       p.via
         // Converted from a stand-in: hollow, so an estimate never looks measured.
         ? `<circle cx="${p.cx.toFixed(1)}" cy="${p.cy.toFixed(1)}" r="4" fill="var(--panel)"`
-          + ` stroke="#4f9cf9" stroke-width="2"><title>${shortDate(p.date)} · ${fmt(p[field])} ${label}`
+          + ` stroke="#0f7a36" stroke-width="2"><title>${shortDate(p.date)} · ${fmt(p[field])} ${label}`
           + ` · via ${p.via}</title></circle>`
-        : `<circle cx="${p.cx.toFixed(1)}" cy="${p.cy.toFixed(1)}" r="3.5" fill="#4f9cf9">`
+        : `<circle cx="${p.cx.toFixed(1)}" cy="${p.cy.toFixed(1)}" r="3.5" fill="#0f7a36">`
           + `<title>${shortDate(p.date)} · ${fmt(p[field])} ${label} × ${p.reps}</title></circle>`,
     );
   }

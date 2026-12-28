@@ -1,13 +1,13 @@
 {
-  "name": "Tony's Fitness Coach",
-  "short_name": "Coach",
-  "description": "The 8-week block: set-by-set calls, progression rules, run gate, week-8 goals.",
+  "name": "Next Set",
+  "short_name": "Next Set",
+  "description": "Your workout, one set at a time: what is next, what to load, and how it is going.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#0f1115",
-  "theme_color": "#0f1115",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
   "categories": ["health", "fitness"],
   "icons": [
     { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },

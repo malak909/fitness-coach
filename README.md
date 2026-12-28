@@ -1,4 +1,8 @@
-# Tony's Fitness Coach
+# Next Set
+
+*Called Fitness Coach until 1.19. The name and the colours changed in 1.20; the app's
+id, its data and this repository's address did not, so an update installs over the old
+one and keeps the log.*
 
 The 8-week block from *Tony's Fitness Coach — Prompt & Training Plan*, as an app that
 runs the parts a document can only describe: it does the plate math, applies the
@@ -39,8 +43,7 @@ A few things worth knowing about that repo:
 - Your filled-in `coach-prompt.txt` is git-ignored. The app ships
   `coach-prompt.template.txt`, which has your name, age, rank and duty station replaced
   with `[brackets]`. Fill them in the Claude Project, not in the repo.
-- The app is named "Tony's Fitness Coach" in `app/manifest.webmanifest`. Change that
-  line if you would rather your first name not be on a public page.
+- The app is named "Next Set" in `app/manifest.webmanifest`. No personal name is in it.
 - Every push rebuilds and redeploys, and the tests gate it. Edit `core/plan.mjs`, push,
   and the app on your phone updates itself next time it has a connection.
 
@@ -53,11 +56,11 @@ safety net. Do it at the end of each week. Import on a new phone restores everyt
 ## The Android app
 
 ```
-build-apk.cmd      produces FitnessCoach.apk in this folder
+build-apk.cmd      produces NextSet.apk in this folder
 install-apk.cmd    pushes it to a phone plugged in with USB debugging on
 ```
 
-Or copy `FitnessCoach.apk` to the phone and tap it (you'll have to allow
+Or copy `NextSet.apk` to the phone and tap it (you'll have to allow
 installing from that file manager once).
 
 It is a native shell: a `WebView` loading the bundled `dist/` through
@@ -482,6 +485,23 @@ there, so everything logged before 1.18 shows up. (`core/progress.mjs`,
 `app/progress-view.js`)
 
 Not built: "a single workout, no program", which was drawn on the mock-up.
+
+## 1.20: Next Set, in white and green
+
+Tony asked for a new name and better colours, picked **Next Set** from five and said
+"white and green".
+
+- **The name** is on the home screen, in the top bar, on the version card and in a
+  backup's file name (`next-set-<date>.json`). The Android app id
+  (`com.tonymalak.fitnesscoach`), the browser database (`fitness-coach`) and the
+  repository are unchanged on purpose: changing any of them would start a second,
+  empty app. The APK is now `NextSet.apk`.
+- **The colours** are one palette in `app/styles.css`: a white page, one dark green
+  (`#0f7a36`) for everything that is tapped or done, amber for warnings, red for stop.
+  Every colour reads as text on white at 4.5:1 or better and takes white text when it
+  fills a button. The app no longer follows the phone's dark mode (he asked for
+  white), so the dark palette and Android's `values-night` are gone.
+- **The icon** is a white barbell on the green.
 
 ## 1.19: machine match
 

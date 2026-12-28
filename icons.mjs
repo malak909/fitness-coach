@@ -59,10 +59,10 @@ const hex = (h) => [
 ];
 
 /**
- * The app icon: a barbell on the app's dark panel colour.
+ * The app icon: a white barbell on the app's green.
  * `inset` shrinks the glyph for maskable icons, whose outer ~20% can be cropped.
  */
-export function barbellIcon(size, { bg = '#0f1115', fg = '#4f9cf9', inset = 0 } = {}) {
+export function barbellIcon(size, { bg = '#0f7a36', fg = '#ffffff', inset = 0 } = {}) {
   const rgba = new Uint8Array(size * size * 4);
   const [fr, fg_, fb] = hex(fg);
 
@@ -105,8 +105,8 @@ export function barbellIcon(size, { bg = '#0f1115', fg = '#4f9cf9', inset = 0 } 
 }
 
 export const ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100">
-  <rect width="100" height="100" rx="22" fill="#0f1115"/>
-  <g fill="#4f9cf9">
+  <rect width="100" height="100" rx="22" fill="#0f7a36"/>
+  <g fill="#ffffff">
     <rect x="14" y="47" width="72" height="6" rx="2"/>
     <rect x="27" y="31" width="8.5" height="38" rx="2"/>
     <rect x="64.5" y="31" width="8.5" height="38" rx="2"/>

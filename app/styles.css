@@ -1,22 +1,24 @@
+/* White and green (Tony, 28 Dec 2026). One palette: the app is white whatever
+   the phone is set to. Every colour here is dark enough to read as text on
+   white (4.5:1 or better), and white reads on each of the filled ones. */
 :root {
-  --bg: #0f1115;
-  --panel: #171a21;
-  --panel-2: #1e222b;
-  --line: #2a2f3a;
-  --text: #e8eaef;
-  --muted: #949aa8;
-  --accent: #4f9cf9;
-  --ok: #3fbf7f;
-  --warn: #e8a33d;
-  --stop: #e2574c;
+  color-scheme: light;
+  --bg: #f4f7f5;
+  --panel: #ffffff;
+  --panel-2: #eef3ef;
+  --line: #dbe3dd;
+  --text: #13201a;
+  --muted: #5b6a61;
+  --accent: #0f7a36;
+  --ok: #0f7a36;
+  --warn: #9a5b00;
+  --stop: #c8322b;
+  /* the text on a button or chip filled with one of the above */
+  --on-accent: #ffffff;
+  --on-ok: #ffffff;
+  --on-warn: #ffffff;
   --radius: 12px;
   --tap: 46px;
-}
-@media (prefers-color-scheme: light) {
-  :root {
-    --bg: #f4f5f7; --panel: #fff; --panel-2: #f0f2f5; --line: #dfe2e8;
-    --text: #15181e; --muted: #656c7a;
-  }
 }
 
 * { box-sizing: border-box; }
@@ -89,7 +91,7 @@ button.btn {
   background: var(--panel-2); color: var(--text);
   font-size: 15px; font-weight: 600; cursor: pointer;
 }
-button.btn.primary { background: var(--accent); border-color: var(--accent); color: #06203d; }
+button.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 button.btn.wide { width: 100%; }
 button.btn.sm { min-height: 36px; padding: 0 11px; font-size: 13.5px; font-weight: 500; }
 button.btn:active { filter: brightness(.9); }
@@ -114,10 +116,10 @@ input[type=checkbox] { width: 22px; height: 22px; min-height: 0; }
   font-size: 12px; font-weight: 700; letter-spacing: .02em;
   background: var(--panel-2); border: 1px solid var(--line); color: var(--muted);
 }
-.pill.ok { background: rgba(63,191,127,.14); border-color: rgba(63,191,127,.45); color: var(--ok); }
-.pill.warn { background: rgba(232,163,61,.14); border-color: rgba(232,163,61,.45); color: var(--warn); }
-.pill.stop { background: rgba(226,87,76,.16); border-color: rgba(226,87,76,.5); color: var(--stop); }
-.pill.accent { background: rgba(79,156,249,.14); border-color: rgba(79,156,249,.45); color: var(--accent); }
+.pill.ok { background: rgba(15,122,54,.14); border-color: rgba(15,122,54,.45); color: var(--ok); }
+.pill.warn { background: rgba(154,91,0,.14); border-color: rgba(154,91,0,.45); color: var(--warn); }
+.pill.stop { background: rgba(200,50,43,.16); border-color: rgba(200,50,43,.5); color: var(--stop); }
+.pill.accent { background: rgba(15,122,54,.14); border-color: rgba(15,122,54,.45); color: var(--accent); }
 
 .callout {
   border-left: 3px solid var(--accent); background: var(--panel-2);
@@ -129,8 +131,8 @@ input[type=checkbox] { width: 22px; height: 22px; min-height: 0; }
 .callout .big { font-size: 17px; font-weight: 600; }
 .call {
   font-size: 17px; font-weight: 700; letter-spacing: -.01em;
-  padding: 10px 12px; background: rgba(79,156,249,.1);
-  border: 1px solid rgba(79,156,249,.3); border-radius: 10px; margin-bottom: 10px;
+  padding: 10px 12px; background: rgba(15,122,54,.1);
+  border: 1px solid rgba(15,122,54,.3); border-radius: 10px; margin-bottom: 10px;
 }
 
 
@@ -141,8 +143,8 @@ input[type=checkbox] { width: 22px; height: 22px; min-height: 0; }
   min-height: 38px; border: 1px solid var(--line); background: var(--panel-2);
   color: var(--muted); border-radius: 7px; font-size: 13px; font-weight: 600; cursor: pointer; padding: 0;
 }
-.scale button.sel { background: var(--accent); border-color: var(--accent); color: #06203d; }
-.scale button.sel.warn { background: var(--warn); border-color: var(--warn); color: #3a2400; }
+.scale button.sel { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.scale button.sel.warn { background: var(--warn); border-color: var(--warn); color: var(--on-warn); }
 .scale button.sel.stop { background: var(--stop); border-color: var(--stop); color: #fff; }
 
 /* ---- tables ---- */
@@ -178,7 +180,7 @@ pre {
   z-index: 50; background: var(--panel); border: 1px solid var(--line);
   border-left: 3px solid var(--accent);
   border-radius: 10px; padding: 11px 13px; font-size: 14px;
-  box-shadow: 0 8px 28px rgba(0,0,0,.35); max-width: 730px; margin: 0 auto;
+  box-shadow: 0 8px 28px rgba(19,32,26,.16); max-width: 730px; margin: 0 auto;
 }
 .toast.stop { border-left-color: var(--stop); }
 .toast.ok { border-left-color: var(--ok); }
@@ -195,7 +197,7 @@ pre {
   background: var(--panel); border: 1px solid var(--line);
   border-left: 3px solid var(--accent);
   border-radius: 10px; padding: 9px 11px;
-  box-shadow: 0 8px 28px rgba(0,0,0,.35);
+  box-shadow: 0 8px 28px rgba(19,32,26,.16);
   max-width: 730px; margin: 0 auto;
 }
 .installbar span { flex: 1; }
@@ -281,7 +283,7 @@ button.weight-num:active { color: var(--accent); }
   border: 1px solid var(--line); background: var(--panel-2); color: var(--text);
   font-size: 27px; font-weight: 600; cursor: pointer; line-height: 1;
 }
-.step-btn:active { background: var(--accent); color: #06203d; }
+.step-btn:active { background: var(--accent); color: var(--on-accent); }
 
 /* ---- the drawn bar ---- */
 .barbell-wrap { margin: 10px 0 4px; overflow-x: auto; -webkit-overflow-scrolling: touch; }
@@ -298,7 +300,7 @@ button.weight-num:active { color: var(--accent); }
   background: var(--panel-2); color: var(--text);
   font: inherit; font-size: 15px; font-weight: 600; cursor: pointer;
 }
-.seg button.sel { background: var(--accent); border-color: var(--accent); color: #06203d; }
+.seg button.sel { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 /* Four across (the plate calculator's tabs) needs a little less of each. */
 .seg.four { gap: 6px; }
 .seg.four button { font-size: 13.5px; padding: 0 2px; }
@@ -315,7 +317,7 @@ button.weight-num:active { color: var(--accent); }
   background: var(--panel-2); color: var(--text);
   font-size: 28px; font-weight: 500; line-height: 1; cursor: pointer;
 }
-.calc-step:active { background: var(--accent); color: #06203d; }
+.calc-step:active { background: var(--accent); color: var(--on-accent); }
 .calc-input {
   height: 58px; min-height: 58px; padding: 0 8px; text-align: center;
   font-size: 28px; font-weight: 700; -moz-appearance: textfield;
@@ -353,10 +355,10 @@ button.weight-num:active { color: var(--accent); }
   font-size: 12px; font-weight: 700; line-height: 1.25; padding: 3px 7px; border-radius: 6px;
   background: rgba(127,127,127,.16); color: var(--muted);
 }
-.swap-tag.own { background: rgba(63,191,127,.14); color: var(--ok); }
-.swap-tag.calc { background: rgba(79,156,249,.14); color: var(--accent); }
-.swap-tag.test { background: rgba(232,163,61,.14); color: var(--warn); }
-.swap-tag.stop { background: rgba(226,87,76,.16); color: var(--stop); }
+.swap-tag.own { background: rgba(15,122,54,.14); color: var(--ok); }
+.swap-tag.calc { background: rgba(15,122,54,.14); color: var(--accent); }
+.swap-tag.test { background: rgba(154,91,0,.14); color: var(--warn); }
+.swap-tag.stop { background: rgba(200,50,43,.16); color: var(--stop); }
 .swap-other { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
 .swap-other input { flex: 1 1 auto; min-width: 0; }
 .swap-other .btn { flex: 0 0 auto; }
@@ -456,9 +458,9 @@ button.weight-num:active { color: var(--accent); }
 .done-set {
   font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums;
   padding: 5px 9px; border-radius: 7px;
-  background: rgba(63,191,127,.13); border: 1px solid rgba(63,191,127,.4); color: var(--ok);
+  background: rgba(15,122,54,.13); border: 1px solid rgba(15,122,54,.4); color: var(--ok);
 }
-.done-set.hurt { background: rgba(232,163,61,.13); border-color: rgba(232,163,61,.45); color: var(--warn); }
+.done-set.hurt { background: rgba(154,91,0,.13); border-color: rgba(154,91,0,.45); color: var(--warn); }
 
 /* ---- entry ---- */
 .entry {
@@ -488,10 +490,10 @@ button.weight-num:active { color: var(--accent); }
 }
 .chip.wide { font-size: 15px; font-weight: 600; }
 .chip.sm { flex: 0 0 auto; min-height: 36px; font-size: 13px; font-weight: 600; padding: 0 10px; }
-.chip.sel { background: var(--accent); border-color: var(--accent); color: #06203d; }
-.chip.sel.ok { background: var(--ok); border-color: var(--ok); color: #04240f; }
-.chip.sel.warn { background: var(--warn); border-color: var(--warn); color: #3a2400; }
-.chip.hard.sel { background: var(--warn); border-color: var(--warn); color: #3a2400; }
+.chip.sel { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.chip.sel.ok { background: var(--ok); border-color: var(--ok); color: var(--on-ok); }
+.chip.sel.warn { background: var(--warn); border-color: var(--warn); color: var(--on-warn); }
+.chip.hard.sel { background: var(--warn); border-color: var(--warn); color: var(--on-warn); }
 .pain-block { display: flex; flex-direction: column; gap: 7px; }
 .form-row { margin-top: -4px; }
 
@@ -503,9 +505,9 @@ button.btn.huge {
 /* ---- what the coach said ---- */
 .reply {
   border-radius: var(--radius); padding: 12px;
-  border: 1px solid rgba(63,191,127,.45); background: rgba(63,191,127,.1);
+  border: 1px solid rgba(15,122,54,.45); background: rgba(15,122,54,.1);
 }
-.reply.stop { border-color: rgba(226,87,76,.5); background: rgba(226,87,76,.12); }
+.reply.stop { border-color: rgba(200,50,43,.5); background: rgba(200,50,43,.12); }
 .reply-set { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
 .reply-call { font-size: 17px; font-weight: 700; margin-top: 3px; }
 .reply-cue { font-size: 14px; color: var(--muted); margin-top: 4px; }
@@ -525,7 +527,7 @@ button.btn.ghost { background: none; }
   padding-bottom: calc(10px + env(safe-area-inset-bottom));
   background: var(--panel); border: 1px solid var(--accent);
   border-radius: var(--radius);
-  box-shadow: 0 -6px 18px rgba(0,0,0,.28);
+  box-shadow: 0 -6px 18px rgba(19,32,26,.10);
 }
 .rest-bar.ready { border-color: var(--ok); }
 .rest-lbl { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
@@ -552,7 +554,7 @@ button.btn.ghost { background: none; }
   background: var(--panel); border: 1px solid var(--line);
   font-size: 13px; font-weight: 700; color: var(--muted);
 }
-.prev-row.done .prev-i { background: var(--ok); border-color: var(--ok); color: #04240f; }
+.prev-row.done .prev-i { background: var(--ok); border-color: var(--ok); color: var(--on-ok); }
 .prev-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .prev-nm { font-size: 15px; font-weight: 600; }
 .prev-call { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -571,7 +573,7 @@ button.btn.ghost { background: none; }
   padding-bottom: env(safe-area-inset-bottom);
   background: var(--panel);
   border: 1px solid var(--accent); border-radius: var(--radius);
-  box-shadow: 0 -6px 18px rgba(0,0,0,.28);
+  box-shadow: 0 -6px 18px rgba(19,32,26,.10);
   overflow: hidden;
 }
 .footer-bar .reply { border: 0; border-radius: 0; }
@@ -636,11 +638,11 @@ button.btn.next-btn {
 
 /* How the set landed. Only three outcomes matter to the rules: you hit the top
    of the range, you were inside it, or you fell short of the bottom. */
-.setrow.done.top   { border-color: rgba(63,191,127,.5); background: rgba(63,191,127,.1); }
-.setrow.done.top   .sr-i { background: var(--ok); border-color: var(--ok); color: #04240f; }
+.setrow.done.top   { border-color: rgba(15,122,54,.5); background: rgba(15,122,54,.1); }
+.setrow.done.top   .sr-i { background: var(--ok); border-color: var(--ok); color: var(--on-ok); }
 .setrow.done.top   .sr-note { color: var(--ok); font-weight: 600; }
-.setrow.done.short { border-color: rgba(232,163,61,.5); background: rgba(232,163,61,.1); }
-.setrow.done.short .sr-i { background: var(--warn); border-color: var(--warn); color: #3a2400; }
+.setrow.done.short { border-color: rgba(154,91,0,.5); background: rgba(154,91,0,.1); }
+.setrow.done.short .sr-i { background: var(--warn); border-color: var(--warn); color: var(--on-warn); }
 .setrow.done.short .sr-note { color: var(--warn); font-weight: 600; }
 .setrow.done.ok    .sr-i { background: var(--panel); color: var(--text); }
 
@@ -659,7 +661,7 @@ button.btn.next-btn {
    it is never lost. */
 .sheet-wrap {
   position: fixed; inset: 0; z-index: 40;
-  background: rgba(0,0,0,.55);
+  background: rgba(19,32,26,.45);
   display: flex; align-items: flex-end; justify-content: center;
 }
 .sheet {
@@ -728,8 +730,8 @@ button.btn.next-btn {
   font-size: 11.5px; font-weight: 600;
   background: var(--panel); border: 1px solid var(--line); color: var(--muted);
 }
-.standsin.logged .si-basis { color: var(--ok); border-color: rgba(63,191,127,.45); }
-.standsin.effort .si-basis { color: var(--warn); border-color: rgba(232,163,61,.45); }
+.standsin.logged .si-basis { color: var(--ok); border-color: rgba(15,122,54,.45); }
+.standsin.effort .si-basis { color: var(--warn); border-color: rgba(154,91,0,.45); }
 .si-pay { margin: 8px 0 0; font-size: 13.5px; font-weight: 600; }
 
 .ok-text { color: var(--ok); font-weight: 600; }
@@ -738,7 +740,7 @@ button.btn.next-btn {
 
 /* A warm-up is in the record but out of the count, and has to look it. */
 .setrow.warmup { opacity: .7; border-style: dashed; background: transparent; }
-.setrow.warmup .sr-i { color: var(--warn); border-color: rgba(232,163,61,.5); }
+.setrow.warmup .sr-i { color: var(--warn); border-color: rgba(154,91,0,.5); }
 .setrow.warmup .sr-note { color: var(--warn); }
 .kind-row { margin-bottom: -4px; }
 .prev-when { margin: 6px 0 0; font-size: 11.5px; }
@@ -830,9 +832,9 @@ button.flow-link.center { display: block; width: 100%; min-height: var(--tap); m
 }
 .flow-how p { margin: 0 0 5px; } .flow-how p:last-child { margin: 0; }
 .flow-minor { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 9px; }
-/* The stock plate colours are near-black, which vanishes on the dark panel. */
+/* The plates on a card are the accent colour, with white numbers. */
 .flow-load .barbell g rect { fill: var(--accent); }
-.flow-load .barbell g text { fill: #06203d; }
+.flow-load .barbell g text { fill: #ffffff; }
 
 /* ---- the weight picker (app/weight-picker.js) ---- */
 .flow-load { position: relative; }
@@ -888,7 +890,7 @@ button.flow-link.center { display: block; width: 100%; min-height: var(--tap); m
 .match-aim { font-size: 17px; font-weight: 700; margin-top: 1px; }
 .match-plates { font-size: 14px; }
 .match-tag { display: inline-block; font-size: 10.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
-  padding: 1px 8px; border-radius: 999px; margin-top: 6px; background: rgba(232,163,61,.14); color: var(--warn); }
-.match-tag.own { background: rgba(63,191,127,.14); color: var(--ok); }
+  padding: 1px 8px; border-radius: 999px; margin-top: 6px; background: rgba(154,91,0,.14); color: var(--warn); }
+.match-tag.own { background: rgba(15,122,54,.14); color: var(--ok); }
 .match-input { width: 110px; font-size: 18px; padding: 8px 10px; }
 .flow-match { border-left: 3px solid var(--accent); padding: 4px 0 4px 9px; margin-top: 6px; }

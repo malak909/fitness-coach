@@ -46,7 +46,7 @@ function icons(to) {
   writeFileSync(join(to, 'icon-maskable-512.png'), barbellIcon(512, { inset: 0.14 }));
 }
 
-// The release number people see ("Fitness Coach 1.7"). Bump version.txt for
+// The release number people see ("Next Set 1.20"). Bump version.txt for
 // every release; the Android build reads it too.
 const RELEASE = readFileSync(join(here, 'version.txt'), 'utf8').trim();
 if (!/^\d+\.\d+$/.test(RELEASE)) throw new Error(`version.txt must look like 1.7, got "${RELEASE}"`);

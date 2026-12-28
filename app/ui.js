@@ -1,4 +1,4 @@
-/* Tony's Fitness Coach — front end. Vanilla JS, no framework. */
+/* Next Set (called Fitness Coach until 1.19) — front end. Vanilla JS, no framework. */
 
 // `api` comes from the build: net-api.js talks to the PC server over HTTP,
 // local-api.js runs the same routes on-device against IndexedDB. Same signature.
@@ -260,7 +260,7 @@ function setTopbar(title, sub) {
 // ------------------------------------------------------------ start block
 
 async function viewStartBlock() {
-  setTopbar('Fitness Coach', 'No block started');
+  setTopbar('Next Set', 'No block started');
   const wrap = el('div');
   wrap.append(el('div', { class: 'card' }, [
     el('h1', { text: 'Start your 8-week block' }),
@@ -1615,7 +1615,7 @@ async function exportBackup() {
   try {
     const data = await api('/api/export');
     const text = JSON.stringify(data, null, 2);
-    const name = `fitness-coach-${todayISO()}.json`;
+    const name = `next-set-${todayISO()}.json`;
 
     // A WebView ignores <a download> on a blob: URL, so inside the shell the save
     // goes through the native bridge instead. Without this, export would appear
@@ -1780,12 +1780,12 @@ async function installUpdate() {
 function versionCard() {
   const kids = [
     el('h2', { text: 'App version' }),
-    el('p', { class: 'small', style: 'font-size:15px;font-weight:600', text: `Fitness Coach ${BUILD.release} · ${SURFACE}` }),
+    el('p', { class: 'small', style: 'font-size:15px;font-weight:600', text: `Next Set ${BUILD.release} · ${SURFACE}` }),
   ];
   if (IN_SHELL) {
     kids.push(el('p', { class: 'small muted', text:
       'The Android app does not update itself. To get a new version, open the same GitHub Releases '
-      + 'page you downloaded it from, get the newest FitnessCoach.apk and tap it. It installs over this '
+      + 'page you downloaded it from, get the newest NextSet.apk and tap it. It installs over this '
       + 'one and your logs stay. Compare the number above with the newest release to know if you need to.' }));
   } else if (isLocal) {
     kids.push(el('p', { class: 'small muted', text:

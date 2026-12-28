@@ -175,7 +175,7 @@ const rankOf = (weight, unit) => {
 
 const C_BAR = '#8a929c';
 const C_DARK = '#6c757f';
-const C_INK = '#06203d';
+const C_INK = '#ffffff';
 
 /**
  * kind     'barbell' | 'hex' | 'legpress'

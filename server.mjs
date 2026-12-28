@@ -842,7 +842,7 @@ server.listen(PORT, '0.0.0.0', () => {
     .filter((i) => i && i.family === 'IPv4' && !i.internal && !i.address.startsWith('169.254'))
     .map((i) => i.address);
   console.log('');
-  console.log("  Tony's Fitness Coach");
+  console.log('  Next Set');
   console.log(`  On this PC:    http://localhost:${PORT}`);
   for (const ip of lan) console.log(`  On your phone: http://${ip}:${PORT}`);
   if (!q.activeBlock.get()) console.log('\n  No block yet — open the app and start one.');

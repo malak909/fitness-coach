@@ -1,12 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Light variant. The platform sets android:isLightTheme from this parent,
-         which is what the WebView reports to the page as prefers-color-scheme,
-         so the app's own light palette follows the phone's setting. -->
+    <!-- The app is white and green whatever the phone is set to, so there is
+         one theme and no values-night copy. A Light parent keeps the status
+         bar icons dark and stops the WebView darkening the page itself. -->
     <style name="Theme.FitnessCoach" parent="android:Theme.DeviceDefault.Light.NoActionBar">
         <item name="android:windowBackground">@color/app_background</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
+        <!-- The page under the bars is white, so the clock and icons must be dark,
+             also on a phone set to dark mode. -->
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
         <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
     </style>
 </resources>

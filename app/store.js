@@ -159,7 +159,7 @@ export async function exportDoc() {
 /** Replace everything with an imported file. Returns a short description. */
 export async function importDoc(incoming) {
   if (!incoming || typeof incoming !== 'object') throw new Error('Not a valid export file.');
-  if (!('sessions' in incoming) || !('block' in incoming)) throw new Error('That file is not a Fitness Coach export.');
+  if (!('sessions' in incoming) || !('block' in incoming)) throw new Error('That file is not a Next Set export.');
   const doc = { ...emptyDoc(), ...incoming };
   // Left behind by version 1.13, which kept the workouts of two programs in
   // the document. They are part of the app now.
