@@ -18,6 +18,7 @@
 
 import { stepperRow, feltPanel, weighInCard } from './ffe-view.js';
 import { flowToday, loadBox, resetFlow, KIT } from './flow.js';
+import { weightPanel, pickerKind } from './weight-picker.js';
 import { swapPanel, swapLines } from './swap-picker.js';
 import { historyBox } from './history.js';
 import { rxBreakdown, lastSetPlan } from './core/rx-load.mjs';
@@ -50,6 +51,7 @@ function draftOf(v, day, slot) {
       reps: last?.reps ?? Math.round((slot.repLow + slot.repHigh) / 2),
       picking: false, // the "change exercise" list is open
       how: false,     // "How to do it" is open
+      weighing: false, // the weight picker is open
       felt: null,
       coach: null,
       busy: false,
@@ -275,6 +277,17 @@ function liftCard(program, day, slot) {
     return card;
   }
 
+  // Plates, the dumbbell rack or the pin: the weight is picked the way it is loaded.
+  const pk = hasWeight(slot, d.weight) ? pickerKind(slot, C.equipment?.()) : null;
+  if (d.weighing && pk) {
+    card.append(weightPanel(C, {
+      spec: slot, weight: d.weight, equipment: C.equipment?.(), name: slot.name,
+      onUse: (w) => { d.weight = w; d.weighing = false; redraw(); },
+      onCancel: () => { d.weighing = false; redraw(); },
+    }));
+    return card;
+  }
+
   // The dose, and what comes straight after a set.
   const then = slot.group == null ? '1 min of cardio after each set'
     : slot.pos === 'A' ? `then straight to ${slot.partner?.tag ?? 'B'}`
@@ -293,7 +306,8 @@ function liftCard(program, day, slot) {
   // opened with: worked out again here, by the same function the engine used.
   const equipment = C.equipment?.() ?? undefined;
   const bd = d.weight === slot.weight ? slot.breakdown : rxBreakdown(slot, d.weight, equipment, slot);
-  card.append(loadBox(bd, hasWeight(slot, d.weight) ? d.weight : null, bd?.plain ?? 'Bodyweight'));
+  card.append(loadBox(bd, hasWeight(slot, d.weight) ? d.weight : null, bd?.plain ?? 'Bodyweight',
+    pk && (!allDone || d.more) ? () => { d.weighing = true; d.felt = null; redraw(); } : null));
   // One line on where that number came from: the sets it was worked out from.
   if (slot.basisNote) card.append(el('div', { class: 'small muted', text: slot.basisNote }));
   if (slot.swap?.note) card.append(el('div', { class: 'small muted', text: slot.swap.note }));
@@ -355,7 +369,8 @@ function liftCard(program, day, slot) {
     return card;
   }
 
-  if (hasWeight(slot, d.weight)) {
+  // No picker for this load (added bodyweight, a fixed bar): the plain stepper.
+  if (hasWeight(slot, d.weight) && !pk) {
     card.append(stepperRow('Weight', d.weight, {
       step: slot.step ?? 5, min: slot.load === 'bw' ? -300 : 0,
       onSet: (v2) => { d.weight = v2; redraw(); },

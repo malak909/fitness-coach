@@ -22,6 +22,7 @@
 import { stepperRow, feltPanel, warmupCard, weighInCard } from './ffe-view.js';
 import { liveBreakdown } from './load-line.js';
 import { flowToday, loadBox, resetFlow, restSeconds, KIT } from './flow.js';
+import { weightPanel, pickerKind } from './weight-picker.js';
 import { swapPanel, swapLines } from './swap-picker.js';
 import { historyBox } from './history.js';
 
@@ -67,6 +68,7 @@ function d4(ex) {
       more: false,
       picking: false, // the "change exercise" list is open
       how: false,     // "How to do it" is open
+      weighing: false, // the weight picker is open
     });
   }
   return draft.get(ex.key);
@@ -433,6 +435,17 @@ function exerciseCard(day, ex, i) {
     return card;
   }
 
+  // Plates, the dumbbell rack or the pin: the weight is picked the way it is loaded.
+  const pk = hasWeight(ex, d.weight) ? pickerKind(ex, C.equipment?.()) : null;
+  if (d.weighing && pk) {
+    card.append(weightPanel(C, {
+      spec: ex, weight: d.weight, equipment: C.equipment?.(), name: ex.name,
+      onUse: (w) => { d.weight = w; d.weighing = false; redraw(); },
+      onCancel: () => { d.weighing = false; redraw(); },
+    }));
+    return card;
+  }
+
   card.append(el('div', { class: 'small', style: 'margin-top:4px', text:
     `${ex.sets} sets × ${ex.repTarget}${unitSuffix(ex)}${ex.perSide ? ' per side' : ''} · rest ${ex.rest}` }));
   if (ex.notes && d.how) card.append(el('div', { class: 'flow-how' }, [el('p', { text: ex.notes })]));
@@ -440,7 +453,8 @@ function exerciseCard(day, ex, i) {
   // What to put on the bar, in gym-floor words — for the weight on the
   // stepper, not only the one the plan opened with (see load-line.js).
   const bd = d.weight === ex.weight ? ex.breakdown : liveBreakdown(ex, d.weight, C.equipment?.());
-  card.append(loadBox(bd, hasWeight(ex, d.weight) ? d.weight : null, 'Pick a weight that feels like RPE 7'));
+  card.append(loadBox(bd, hasWeight(ex, d.weight) ? d.weight : null, 'Pick a weight that feels like RPE 7',
+    pk && (!allDone || d.more) ? () => { d.weighing = true; d.felt = null; redraw(); } : null));
   if (ex.suggested) {
     card.append(el('div', { class: 'small muted', text: 'Suggested start — adjust it until it feels like RPE 7.' }));
   }
@@ -485,7 +499,8 @@ function exerciseCard(day, ex, i) {
     return card;
   }
 
-  if (hasWeight(ex, d.weight)) {
+  // No picker for this load (assistance, a carry, a landmine): the plain stepper.
+  if (hasWeight(ex, d.weight) && !pk) {
     card.append(stepperRow('Weight', d.weight, {
       step: ex.step ?? 5, min: ex.load === 'bw' ? -300 : 0,
       onSet: (v) => { d.weight = v; redraw(); },

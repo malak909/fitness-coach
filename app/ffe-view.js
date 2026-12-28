@@ -13,6 +13,7 @@ import { liveBreakdown } from './load-line.js';
 import { swapPanel, swapLines } from './swap-picker.js';
 import { historyBox } from './history.js';
 import { flowToday, loadBox, resetFlow, KIT } from './flow.js';
+import { weightPanel, pickerKind } from './weight-picker.js';
 
 let C = null; // { el, api, toast, render, collapsible, setTopbar }
 export function mountFfe(ctx) { C = ctx; }
@@ -35,6 +36,7 @@ function d4(key, pair) {
       bReps: pair.bName == null ? null : (last?.bReps ?? 6),
       picking: false,                    // the "change exercise" list is open
       how: false,                        // "How to do it" is open
+      weighing: false,                   // the weight picker is open
       felt: null,                        // { areas:Set, level:number } when open
       coach: null,
       busy: false,
@@ -309,6 +311,17 @@ function pairCard(day, pair) {
     return card;
   }
 
+  // Plates, the dumbbell rack or the pin: the weight is picked the way it is loaded.
+  const pk = pair.load === 'bw' ? null : pickerKind(pair, C.equipment?.());
+  if (d.weighing && pk) {
+    card.append(weightPanel(C, {
+      spec: pair, weight: d.weight, equipment: C.equipment?.(), name: pair.muscle,
+      onUse: (w) => { d.weight = w; d.weighing = false; redraw(); },
+      onCancel: () => { d.weighing = false; redraw(); },
+    }));
+    return card;
+  }
+
   const single = pair.bName == null; // "something else": one move, typed in
   const moveLine = (num, name, note) => el('div', { style: 'display:flex;gap:9px;align-items:baseline;margin-top:5px' }, [
     el('span', { class: 'pill accent', style: 'flex:0 0 auto', text: num }),
@@ -334,7 +347,8 @@ function pairCard(day, pair) {
   const bd = d.weight === pair.weight
     ? pair.breakdown
     : liveBreakdown(pair, d.weight, C.equipment?.());
-  card.append(loadBox(bd, pair.load === 'bw' ? null : d.weight, 'Pick a weight that fails at 12–15 reps'));
+  card.append(loadBox(bd, pair.load === 'bw' ? null : d.weight, 'Pick a weight that fails at 12–15 reps',
+    pk && !done ? () => { d.weighing = true; d.felt = null; redraw(); } : null));
   // A replacement says where its weight came from.
   if (pair.swap?.note) card.append(el('div', { class: 'small muted', text: pair.swap.note }));
   // So does a weight carried over from a workout that was never finished.
@@ -384,7 +398,8 @@ function pairCard(day, pair) {
 
   // A bodyweight pair has no weight to pick; offering a stepper for it is
   // exactly the kind of noise this screen exists to remove.
-  if (pair.load !== 'bw') {
+  // No picker for this load (a typed-in exercise): the plain stepper.
+  if (pair.load !== 'bw' && !pk) {
     card.append(stepperRow('Weight', d.weight, {
       step: pair.step, min: 0,
       onSet: (v) => { d.weight = v; redraw(); },

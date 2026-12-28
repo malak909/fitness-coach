@@ -36,8 +36,9 @@ const fmt = (n) => (Number.isInteger(n) ? String(n) : String(Math.round(n * 10) 
  *   bd        the breakdown from core (loadBreakdown), or null
  *   weight    the weight on the stepper, or null when there is none
  *   fallback  what to say when there is no weight yet
+ *   onChange  opens the weight picker; null when this load has none
  */
-export function loadBox(bd, weight, fallback) {
+export function loadBox(bd, weight, fallback, onChange = null) {
   const { el } = C;
   const box = el('div', { class: 'flow-load' });
   if (bd?.kind === 'bar' && Array.isArray(bd.perSide) && bd.bar != null) {
@@ -48,6 +49,13 @@ export function loadBox(bd, weight, fallback) {
   const say = bd?.plain ?? (weight == null ? fallback : null);
   if (say) box.append(el('div', { class: 'flow-load-say', text: say }));
   else if (weight != null && weight <= 0) box.append(el('div', { class: 'flow-load-say', text: `${fmt(weight)} lb` }));
+  if (onChange) {
+    box.append(el('button', {
+      class: 'btn sm flow-load-change', text: weight == null ? 'Set the weight' : 'Change',
+      'aria-label': weight == null ? 'Set the weight' : 'Change the weight',
+      onclick: onChange,
+    }));
+  }
   return box;
 }
 
