@@ -18,6 +18,15 @@
 //   up next            a short list; tap one to jump to it
 //   finish             when everything is done the big button is Finish
 //
+// Three things came from Tony's notes after a Daily Grind workout:
+//   - the rest clock is a dial. Turn it to your own time, tap Start, and that
+//     is the rest from then on (the program's 30 to 60 seconds was too short
+//     while he builds up);
+//   - a superset is on screen as a superset: both exercises, the one to do now
+//     open, the other folded down to its weight, its logged sets, and its own
+//     "Change exercise". Either one can go first;
+//   - the rest comes when the round is finished, whichever went first.
+//
 // This file owns only that frame. Each program still builds its own cards (a
 // pair of moves, a single lift, a superset slot) and still talks to its own
 // API; it hands them over as `items` and this decides which one is on screen.
@@ -70,7 +79,8 @@ function stateOf(id) {
       doneOpen: false,   // the Done line is unfolded
       moreOpen: false,   // "Up next" shows the whole list
       pickerOpen: null,  // "Do a different workout" is open (null = the caller's default)
-      rest: null,        // { from, until, word, title, line, coach, itemDone }
+      lead: null,        // the member of a superset picked to go first
+      rest: null,        // { from, until, total, set, paused, base, key, word, title, line, coach, itemDone }
       counts: null,      // sets logged per item at the last draw
       toTop: false,
     });
@@ -90,15 +100,66 @@ function stopClock() { if (clock) { clearInterval(clock); clock = null; } }
 const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 const left = (rest) => Math.max(0, Math.ceil((rest.until - Date.now()) / 1000));
 
+// ---- the rest you set yourself ------------------------------------------
+//
+// Kept on the device, one figure per kind of rest (a Daily Grind superset, a
+// 90-second lift, a 2-minute lift), so a longer rest between supersets does
+// not also stretch something else.
+export const DIAL = { min: 15, max: 300, step: 15 };
+const clampRest = (s) => Math.min(DIAL.max, Math.max(DIAL.min, Math.round(s / DIAL.step) * DIAL.step));
+const restKeyOf = (specId, item, sec) => `fc-rest:${item.restKey ?? `${String(specId).split(':')[0]}:${sec}`}`;
+/** Your own rest for this kind, in seconds, or null when you have not set one. */
+export function savedRest(key) {
+  try {
+    const n = Number(localStorage.getItem(key));
+    return Number.isFinite(n) && n >= DIAL.min && n <= DIAL.max ? n : null;
+  } catch { return null; }
+}
+function saveRest(key, sec) {
+  try { if (sec == null) localStorage.removeItem(key); else localStorage.setItem(key, String(sec)); } catch { /* not kept */ }
+}
+
+/**
+ * The dial, drawn: a ring that is full at five minutes, an arc for the time on
+ * it, and the knob at the end of the arc. Minute marks round the outside.
+ */
+export function dialSvg(sec) {
+  const R = 92, CX = 110, CY = 110, C = 2 * Math.PI * R;
+  const f = Math.min(1, Math.max(0, sec / DIAL.max));
+  const a = f * 2 * Math.PI;
+  const kx = CX + R * Math.sin(a), ky = CY - R * Math.cos(a);
+  let ticks = '';
+  for (let m = 1; m <= 5; m++) {
+    const t = (m * 60 / DIAL.max) * 2 * Math.PI;
+    const x1 = CX + (R - 13) * Math.sin(t), y1 = CY - (R - 13) * Math.cos(t);
+    const x2 = CX + (R - 21) * Math.sin(t), y2 = CY - (R - 21) * Math.cos(t);
+    ticks += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" class="dial-tick"/>`;
+  }
+  return `<svg viewBox="0 0 220 220" aria-hidden="true">`
+    + `<circle cx="${CX}" cy="${CY}" r="${R}" class="dial-track"/>`
+    + `<circle cx="${CX}" cy="${CY}" r="${R}" class="dial-arc" stroke-dasharray="${(C * f).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 ${CX} ${CY})"/>`
+    + ticks
+    + `<circle cx="${kx.toFixed(1)}" cy="${ky.toFixed(1)}" r="13" class="dial-knob"/></svg>`;
+}
+
+/** Where on the dial a touch is, as seconds: straight up is five minutes. */
+export function dialSeconds(dx, dy) {
+  let deg = Math.atan2(dx, -dy) * 180 / Math.PI;
+  if (deg < 0) deg += 360;
+  const v = Math.round(deg / (360 / (DIAL.max / DIAL.step))) * DIAL.step;
+  return v <= 0 ? DIAL.max : clampRest(v);
+}
+
 /**
  * Which item is "now".
  *
  * The one you are on until it is finished, then the first unfinished one in
  * the order the workout gives them. Inside a group (a superset's A and B, or a
  * circuit) it is the member with the fewest sets logged, so A is followed by
- * B and a circuit goes round.
+ * B and a circuit goes round. `lead` is the member picked to go first: the
+ * machine for A is taken, so B opens the round.
  */
-export function pickNow(items, cur) {
+export function pickNow(items, cur, lead = null) {
   const open = items.filter((i) => !i.done);
   if (!open.length) return null;
   const at = items.find((i) => i.id === cur) ?? null;
@@ -108,24 +169,48 @@ export function pickNow(items, cur) {
   if (!now) now = open[0];
   if (now.group != null) {
     const g = open.filter((i) => i.group === now.group);
+    const led = lead == null ? null : g.find((i) => i.id === lead);
+    if (led) return led;
     const fewest = Math.min(...g.map((i) => i.logged));
     now = g.find((i) => i.logged === fewest) ?? now;
   }
   return now;
 }
 
+/**
+ * How long to rest after a set on `hit`, with `next` the item that follows.
+ *
+ * A single lift rests its own time. In a group there is no rest while a
+ * partner is a set behind (A, then straight to B); the rest comes once the
+ * round is level, whichever member went first, and it is the group's rest.
+ * Returns { sec, word } or null for "no rest".
+ */
+export function restAfter(items, hit, next) {
+  if (!next) return null;
+  if (hit.group == null) return hit.restSec > 0 ? { sec: hit.restSec, word: hit.restWord ?? 'Rest' } : null;
+  if (next.id !== hit.id && next.group === hit.group && next.logged < hit.logged) return null;
+  const g = items.filter((i) => i.group === hit.group);
+  const longest = g.reduce((a, i) => ((i.restSec ?? 0) > (a.restSec ?? 0) ? i : a), hit);
+  return longest.restSec > 0 ? { sec: longest.restSec, word: longest.restWord ?? 'Rest' } : null;
+}
+
 /** A set was just logged on `hit`: line up what comes next, and the rest before it. */
-function afterSet(st, items, hit) {
+function afterSet(st, spec, hit) {
+  const items = spec.items;
   st.started = true;
+  st.lead = null;
   const next = pickNow(items, hit.id);
   st.cur = next?.id ?? null;
-  st.rest = next && hit.restSec > 0
-    ? {
-        from: hit.id, until: Date.now() + hit.restSec * 1000, word: hit.restWord ?? 'Rest',
-        title: hit.title, line: hit.lastLine ?? null, coach: hit.coach ?? null, itemDone: hit.done,
-        setNo: hit.logged,
-      }
-    : null;
+  const r = restAfter(items, hit, next);
+  if (r) {
+    const key = restKeyOf(spec.id, hit, r.sec);
+    const total = savedRest(key) ?? r.sec;
+    st.rest = {
+      from: hit.id, until: Date.now() + total * 1000, total, set: total, paused: false, base: r.sec, key,
+      word: r.word, title: hit.title, line: hit.lastLine ?? null, coach: hit.coach ?? null, itemDone: hit.done,
+      setNo: hit.logged,
+    };
+  } else st.rest = null;
   st.toTop = true;
 }
 
@@ -139,7 +224,10 @@ function afterSet(st, items, hit) {
  *   picked        true when a workout other than the scheduled one is open
  *   warmup        { title, steps } or null,  warmNote      the note under the title
  *   items         [{ id, no, title, line, kit, short, done, logged, target, group, groupLabel,
- *                    restSec, restWord, lastLine, coach, loadText, card: () => element }]
+ *                    restSec, restWord, restKey, lastLine, coach, loadText, card: () => element,
+ *                    peek: ({ onLead, leadText }) => element }]
+ *                 `peek` is the folded-down card for a superset partner. With it, a
+ *                 group is shown whole; without it, one card at a time as before.
  *   finish        { label, hint, run: async () => void } or null when nothing is logged yet
  *   reopened      true for a finished workout opened again: every card shown, for fixing
  *   reopenedNote  the sentence that says what fixing a set does
@@ -156,7 +244,7 @@ export function flowToday(spec) {
   // whole screen after a set, and that is the moment to rest and move on.
   if (st.counts && !spec.reopened) {
     const hit = items.find((i) => st.counts[i.id] != null && i.logged > st.counts[i.id]);
-    if (hit) afterSet(st, items, hit);
+    if (hit) afterSet(st, spec, hit);
   }
   st.counts = Object.fromEntries(items.map((i) => [i.id, i.logged]));
   if (st.rest && !items.some((i) => i.id === st.rest.from)) st.rest = null;
@@ -228,7 +316,7 @@ function build(spec, st, paint) {
   // ---- the workout
   const warm = warmState();
   const warming = !!spec.warmup && !warm && !anyLogged;
-  const now = warming || st.rest ? null : pickNow(items, st.cur);
+  const now = warming || st.rest ? null : pickNow(items, st.cur, st.lead);
   if (now) st.cur = now.id;
   const total = items.length;
   const pct = Math.round((doneItems.length / total) * 100);
@@ -256,15 +344,16 @@ function build(spec, st, paint) {
     ]));
   }
 
-  const upNext = (title, skipId) => {
-    const rest = open.filter((i) => i.id !== skipId);
+  const upNext = (title, skip) => {
+    const skipIds = [].concat(skip ?? []);
+    const rest = open.filter((i) => !skipIds.includes(i.id));
     if (!rest.length) return null;
     const shown = st.moreOpen ? rest : rest.slice(0, 3);
     const box = el('div', { class: 'card flow-list' }, [el('div', { class: 'flow-label', text: title })]);
     for (const it of shown) {
       box.append(el('button', {
         class: 'flow-row', 'aria-label': `Go to ${it.title}`,
-        onclick: () => { st.cur = it.id; st.rest = null; setWarmIfWarming(); paint(true); },
+        onclick: () => { st.cur = it.id; st.lead = it.id; st.rest = null; setWarmIfWarming(); paint(true); },
       }, [
         el('span', { class: 'flow-no', text: String(it.no) }),
         el('span', { class: 'flow-tx' }, [el('strong', { text: it.title }), el('span', { text: [it.line, it.sub].filter(Boolean).join(' · ') })]),
@@ -317,23 +406,8 @@ function build(spec, st, paint) {
       r.line ? el('div', { class: 'small muted', text: r.line }) : null,
       r.coach ? el('div', { class: 'small', style: 'margin-top:4px;color:var(--accent)', text: r.coach }) : null,
     ]));
-    const face = el('div', { class: 'flow-clock', 'aria-live': 'off', text: left(r) > 0 ? mmss(left(r)) : 'Go' });
-    const bump = (d) => { r.until = Math.max(Date.now(), r.until + d * 1000); face.textContent = left(r) > 0 ? mmss(left(r)) : 'Go'; };
     const go = () => { st.rest = null; paint(true); };
-    out.push(el('div', { class: 'card flow-rest' }, [
-      el('div', { class: 'flow-label center', text: r.word }),
-      face,
-      el('div', { class: 'row', style: 'justify-content:center;margin-top:8px' }, [
-        el('button', { class: 'btn sm', text: '−15 sec', onclick: () => bump(-15) }),
-        el('button', { class: 'btn sm', text: '+15 sec', onclick: () => bump(15) }),
-        el('button', { class: 'btn sm', text: 'Skip', onclick: go }),
-      ]),
-    ]));
-    clock = setInterval(() => {
-      if (!face.isConnected) { stopClock(); return; }
-      const s = left(r);
-      face.textContent = s > 0 ? mmss(s) : 'Go';
-    }, 500);
+    out.push(restCard(r, go));
     if (next) {
       const same = next.id === r.from;
       out.push(el('div', { class: 'flow-now' }, [
@@ -345,6 +419,11 @@ function build(spec, st, paint) {
             next.line ? el('span', { class: 'small muted', text: next.line }) : null,
           ]),
           next.loadText ? el('div', { class: 'flow-load' }, [el('div', { class: 'flow-load-say', text: same && next.sub ? `The same weight: ${next.loadText}` : next.loadText })]) : null,
+          // A superset: the other half, and where it stands.
+          ...(next.group == null ? [] : items.filter((i) => i.group === next.group && i.id !== next.id).map((m) => el('div', {
+            class: 'small muted', style: 'margin-top:6px',
+            text: `With it: ${m.title} · ${m.done ? 'done' : `${m.logged} of ${m.target} sets done`}`,
+          }))),
           el('button', {
             class: 'btn primary wide', style: 'margin-top:10px',
             text: same ? `Start set ${next.logged + 1}` : `Start ${next.short ?? next.title}`, onclick: go,
@@ -355,11 +434,21 @@ function build(spec, st, paint) {
     }
   } else if (now) {
     // ---- the exercise to do now
+    // A superset is shown as one: the member to do now open, the others folded
+    // down to what they are loaded with, what is logged on them, and their own
+    // "Change exercise". Any of them can be picked to go first.
+    const mates = now.group == null ? [] : items.filter((i) => i.group === now.group && i.id !== now.id && i.peek);
+    const shown = mates.length ? items.filter((i) => i.id === now.id || mates.includes(i)) : [now];
     out.push(el('div', { class: 'flow-now' }, [
       el('div', { class: 'flow-label accent', text: `Now · ${items.indexOf(now) + 1} of ${total}${now.groupLabel ? ' · ' + now.groupLabel : ''}` }),
-      now.card(),
+      ...shown.map((it) => (it.id === now.id ? it.card() : it.peek({
+        // Offered while the round has not started on either: once one of them
+        // is a set ahead, the other is simply next.
+        onLead: it.done || it.logged > now.logged ? null : () => { st.cur = it.id; st.lead = it.id; paint(true); },
+        leadText: 'Do this one first',
+      }))),
     ]));
-    out.push(upNext('Up next', now.id));
+    out.push(upNext('Up next', shown.map((i) => i.id)));
   } else if (spec.finish) {
     // ---- nothing left: the big button is Finish
     out.push(el('div', { class: 'flow-now' }, [
@@ -384,6 +473,104 @@ function build(spec, st, paint) {
   out.push(...extras(spec.endExtras));
   out.push(collapsible('Do a different workout', spec.picker(), !!spec.picked));
   return out;
+}
+
+/**
+ * The rest, as a dial.
+ *
+ * It starts by itself at your own time for this kind of rest (the program's,
+ * until you set one) and counts down. Turn the dial, or tap the 15-second
+ * buttons, and it stops and shows the time you are setting; Start runs it and
+ * keeps it as your rest from then on.
+ */
+function restCard(r, go) {
+  const { el } = C;
+  const face = el('div', { class: 'flow-clock', 'aria-live': 'off' });
+  const ring = el('div', { class: 'dial-ring' });
+  const dial = el('div', {
+    class: 'flow-dial', role: 'slider', tabindex: '0', 'aria-label': 'Rest time',
+    'aria-valuemin': String(DIAL.min), 'aria-valuemax': String(DIAL.max),
+  }, [ring, face]);
+  const note = el('div', { class: 'small muted flow-rest-note' });
+  const start = el('button', { class: 'btn primary wide flow-rest-start' });
+  const back = el('button', { class: 'flow-link center flow-rest-back' });
+  const skip = el('button', { class: 'btn sm', text: 'Skip', onclick: go });
+
+  const show = () => {
+    const s = r.paused ? r.set : left(r);
+    face.textContent = r.paused || s > 0 ? mmss(s) : 'Go';
+    ring.innerHTML = dialSvg(s);
+    dial.setAttribute?.('aria-valuenow', String(s));
+    dial.setAttribute?.('aria-valuetext', r.paused ? `${mmss(s)}, not started` : `${mmss(s)} left`);
+    dial.classList?.toggle('setting', r.paused);
+    start.textContent = `Start ${mmss(r.set)}`;
+    start.hidden = !r.paused;
+    skip.hidden = r.paused;
+    const mine = savedRest(r.key);
+    note.textContent = r.paused ? `Set to ${mmss(r.set)}. Tap Start, and this is your rest from now on.`
+      : mine != null && mine !== r.base ? `Your rest: ${mmss(mine)}.`
+      : 'Turn the dial to set your own rest.';
+    back.textContent = `Use the program's ${mmss(r.base)}`;
+    back.hidden = r.paused || mine == null || mine === r.base;
+  };
+  const choose = (sec) => { r.set = clampRest(sec); r.paused = true; show(); };
+  const run = (sec, keep) => {
+    r.total = sec; r.set = sec; r.paused = false; r.until = Date.now() + sec * 1000;
+    if (keep) saveRest(r.key, sec === r.base ? null : sec);
+    show();
+  };
+  start.addEventListener('click', () => run(r.set, true));
+  back.addEventListener('click', () => { saveRest(r.key, null); run(r.base, false); });
+
+  // Dragging round the dial. A drag does not jump across the top: past five
+  // minutes it stays at five, and below fifteen seconds it stays at fifteen.
+  let dragging = false;
+  const at = (ev) => {
+    const b = dial.getBoundingClientRect();
+    return dialSeconds(ev.clientX - (b.left + b.width / 2), ev.clientY - (b.top + b.height / 2));
+  };
+  dial.addEventListener('pointerdown', (ev) => {
+    dragging = true;
+    try { dial.setPointerCapture(ev.pointerId); } catch { /* no capture: the move events still arrive over the dial */ }
+    choose(at(ev));
+    ev.preventDefault?.();
+  });
+  dial.addEventListener('pointermove', (ev) => {
+    if (!dragging) return;
+    let v = at(ev);
+    if (r.set >= DIAL.max * 0.75 && v <= DIAL.max * 0.25) v = DIAL.max;
+    else if (r.set <= DIAL.max * 0.25 && v >= DIAL.max * 0.75) v = DIAL.min;
+    if (v !== r.set) choose(v);
+  });
+  const drop = () => { dragging = false; };
+  dial.addEventListener('pointerup', drop);
+  dial.addEventListener('pointercancel', drop);
+  dial.addEventListener('keydown', (ev) => {
+    const d = ev.key === 'ArrowUp' || ev.key === 'ArrowRight' ? 1 : ev.key === 'ArrowDown' || ev.key === 'ArrowLeft' ? -1 : 0;
+    if (!d) return;
+    ev.preventDefault?.();
+    choose((r.paused ? r.set : r.total) + d * DIAL.step);
+  });
+
+  // The buttons do what one click of the dial does.
+  const step = (d) => choose((r.paused ? r.set : r.total) + d * DIAL.step);
+  show();
+  clock = setInterval(() => {
+    if (!face.isConnected) { stopClock(); return; }
+    if (!r.paused) show();
+  }, 500);
+  return el('div', { class: 'card flow-rest' }, [
+    el('div', { class: 'flow-label center', text: r.word }),
+    dial,
+    el('div', { class: 'row', style: 'justify-content:center;margin-top:6px' }, [
+      el('button', { class: 'btn sm', text: '−15 sec', 'aria-label': '15 seconds less', onclick: () => step(-1) }),
+      el('button', { class: 'btn sm', text: '+15 sec', 'aria-label': '15 seconds more', onclick: () => step(1) }),
+      skip,
+    ]),
+    start,
+    note,
+    back,
+  ]);
 }
 
 function finishButton(spec, cls, text) {

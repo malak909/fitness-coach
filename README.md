@@ -398,6 +398,7 @@ calendar your running is.
 | `core/history.mjs`, `app/history.js` | the Last time box on every exercise card: the date, how long ago, and each set as it was logged, with the few times before that one tap away |
 | `app/flow.js` | the workout as one step at a time: the start screen, the warm-up step, the one open card, the rest clock, the Done line, Up next, Finish. Shared by all four programs |
 | `selftest-pick.mjs`, `selftest-cardio.mjs`, `selftest-gym.mjs`, `selftest-progress.mjs`, `selftest-own.mjs` | the 1.18 suites: the weight picker's sums (26), cardio and its API (44), the gym's machines in every catalog (15), History / Lifts / Cardio (29), and programs built in the app (47) |
+| `core/stations.mjs`, `selftest-stations.mjs` | 1.21, gym flow: where each lift is done, the order that keeps each place together, and 50 assertions on the rule and on Daily Grind and Shortcut to Shred with it on and off |
 | `core/match.mjs`, `app/match-view.js`, `selftest-match.mjs` | 1.19, machine match: a bar lift and what that comes to on each of the gym's machines, the card on Reference, and 87 assertions on the rule and on the number turning up in every program |
 | `selftest-flow.mjs` | `node selftest-flow.mjs` — 46 assertions on which step is on screen and when: one open card, a superset's A then B, a circuit's rounds, the rest after a set, the same-day warm-up |
 | `selftest-lists.mjs` | `node selftest-lists.mjs` — 201 assertions on the two programs' real workouts (`core/rx-builtin.mjs`) and the engine run on them |
@@ -485,6 +486,39 @@ there, so everything logged before 1.18 shows up. (`core/progress.mjs`,
 `app/progress-view.js`)
 
 Not built: "a single workout, no program", which was drawn on the mock-up.
+
+## 1.21: the rest dial, supersets shown whole, gym flow
+
+Three notes Tony wrote after a Daily Grind workout (29 Dec).
+
+- **The rest is a dial.** It still starts by itself after a set, but at *your* time
+  for that kind of rest. Turn the dial (or tap the 15-second buttons) and it stops and
+  shows the time being set, 0:15 to 5:00; **Start** runs it and keeps it. The
+  program's own time is one tap away. The figure is kept on the device, one per kind
+  of rest (a Daily Grind superset, a 90-second lift), so a longer rest between
+  supersets does not stretch anything else. (`app/flow.js`: `restCard`,
+  `dialSeconds`, `savedRest`)
+- **A superset is on screen as a superset.** The exercise to do now is open; its
+  partner is folded down beside it with what it is loaded with, the sets logged on it
+  (tap one to fix it), its own **Change exercise**, and **Do this one first** for when
+  the other machine is taken. The rest comes when the round is level, whichever one
+  went first, and the line after a set says so. (`pickNow`'s `lead`, `restAfter`,
+  the `peek` card in `app/rx-view.js`)
+- **Group by equipment.** The programs order a workout by muscle, so Daily Grind's
+  workout 2 opens at the cables, leaves, and comes back to them twice. One tap on the
+  start screen puts the supersets in the order that keeps each station together
+  (cables, cables, cables, then the bar work), and one tap puts the program's order
+  back. It is offered only when it would change the day, it stays on for that program
+  until turned off, and it is not offered once a set is logged. The first superset
+  stays first, a superset is never split, and nothing else about the workout changes.
+  The order is worked out from the planned lifts, so swapping a card mid-workout does
+  not shuffle the rest. For Daily Grind, Shortcut to Shred and programs built in the
+  app. (`core/stations.mjs`; `settings.gymOrder`; `POST /api/rx/order`)
+
+What a station is: the cables, the dumbbell rack, a bar (every barbell lift counts as
+one place, which is coarse: the bench and the squat rack are not the same spot), the
+Smith machine, and each machine by name. Bodyweight on the floor, a band and a carried
+plate have none.
 
 ## 1.20: Next Set, in white and green
 

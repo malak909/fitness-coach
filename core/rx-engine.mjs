@@ -42,6 +42,7 @@ import { WARMUP, COOLDOWN } from './plan.mjs';
 import { equipOf, todayISO } from './engine.mjs';
 import { convertLoad, dumbbellToBar } from './swaps.mjs';
 import { matchDirection, lightCheck, movedOn } from './match.mjs';
+import { stationOf, gymOrderGain, gymOrderWords } from './stations.mjs';
 import {
   rxBreakdown, snapLoad, rxStep, lastSetPlan, isBodyweight,
 } from './rx-load.mjs';
@@ -274,7 +275,39 @@ const flagOf = (lift) => (lift?.caution ? (FLAGS.find(([re]) => re.test(lift.cau
  *   swap   another lift from the same group (core/lifts.mjs)
  *   other  "something else": a name typed in, logged, nothing carried forward
  *   later  to the end of today's workout. In a superset both exercises move.
+ *
+ * With "group by equipment" on for this program (core/stations.mjs), the units
+ * are put in the order that keeps each station together before anything is
+ * moved to the end. The order is worked out from the PLANNED lifts, so it does
+ * not shuffle under you when a card is swapped mid-workout.
  */
+
+/** A workout's cards as the units that move as one: a superset, or one lift. */
+function unitsOf(slots) {
+  const units = [];
+  for (const s of slots) {
+    const last = units[units.length - 1];
+    if (s.group != null && last && last.group === s.group) last.slots.push(s);
+    else units.push({ group: s.group, slots: [s] });
+  }
+  for (const u of units) u.stations = u.slots.map((s) => stationOf(s.planned));
+  return units;
+}
+
+/** Whether Tony has asked for this program's workouts grouped by equipment. */
+export const gymOrderOn = (snap, p) => !!snap?.settings?.gymOrder?.[p.id];
+
+/**
+ * For the card that offers it: whether grouping changes this workout, whether
+ * it is on, and the sentence that says what it does.
+ */
+function gymFlowOf(snap, p, week, n) {
+  const planned = p.slots(listsOf(snap, p), week, n).map((b) => ({ group: b.group ?? null, planned: LIFTS[b.lift] }));
+  const words = gymOrderWords(gymOrderGain(unitsOf(planned)));
+  const on = gymOrderOn(snap, p);
+  return { on, changes: !!words, text: words ? (on ? words.on : words.offer) : null };
+}
+
 export function rxSlots(snap, p, week, n, dateISO) {
   const lists = listsOf(snap, p);
   const sessionKey = rxSessionKey(p, week, n);
@@ -316,9 +349,10 @@ export function rxSlots(snap, p, week, n, dateISO) {
     const ids = slots.filter((x) => x.group === s.group && x.later != null).map((x) => x.later);
     if (ids.length) s.later = Math.max(...ids);
   }
+  const lined = gymOrderOn(snap, p) ? gymOrderGain(unitsOf(slots)).grouped.flatMap((u) => u.slots) : slots;
   const ordered = [
-    ...slots.filter((s) => s.later == null),
-    ...slots.filter((s) => s.later != null).sort((a, b) => a.later - b.later),
+    ...lined.filter((s) => s.later == null),
+    ...lined.filter((s) => s.later != null).sort((a, b) => a.later - b.later),
   ];
 
   // Number them as they now stand: supersets 1A 1B 2A…, single lifts 1 2 3….
@@ -617,6 +651,8 @@ export function rxDay(snap, programId, dateISO = todayISO(), pick = null) {
       pos: sl.pos,
       partner: sl.partner,
       name: sl.name,
+      // Where it is done, for the lists: "Cables", "Dumbbells", a machine's name.
+      station: sl.other ? null : (stationOf(sl.lift)?.name ?? null),
       cue: sl.other ? null : (sl.lift.cue ?? null),
       caution: sl.other ? null : (sl.lift.caution ?? null),
       note: sl.note,
@@ -677,6 +713,8 @@ export function rxDay(snap, programId, dateISO = todayISO(), pick = null) {
     // "Done for today" only when a workout has not been opened on purpose.
     sessionDone: !picked && doneToday && !open,
     thisWorkoutDone: session?.status === 'done',
+    // "Group by equipment" (core/stations.mjs): on or off, and what it does today.
+    gymFlow: gymFlowOf(snap, p, pos.week, pos.n),
     slots,
     progress: {
       liftsDone: slots.filter((s) => s.setsRemaining === 0).length,
@@ -735,7 +773,16 @@ export function rxLogSet(snap, input) {
   const k = existing.length + 1;
   const lo = slot.repLow, hi = slot.repHigh;
   const loaded = weight != null && !isBodyweight(slot.lift) && !slot.other;
-  const after = p.between(slot, slot.partner ? `${slot.partner.tag}, ${lower(slot.partner.name)}` : null);
+  // In a superset, what comes next goes by where the round stands, not by
+  // letter: either exercise can open it (the other's machine was taken).
+  let turn = slot;
+  if (slot.group != null) {
+    const mate = slots.find((s) => s.group === slot.group && s !== slot);
+    const mateSets = mate ? (log?.sets ?? []).filter((s) => s.exercise_key === mate.key).length : 0;
+    const owed = !!mate && mateSets < k && mateSets < mate.sets;
+    turn = { ...slot, pos: owed ? 'A' : 'B' };
+  }
+  const after = p.between(turn, slot.partner ? `${slot.partner.tag}, ${lower(slot.partner.name)}` : null);
   let reply, stop = false;
 
   if (pain >= 6) {

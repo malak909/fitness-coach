@@ -694,6 +694,20 @@ const routes = {
 
   // Change one card for today, or change it back: a row in `custom` against
   // today's date. The program itself is never rewritten.
+  // "Group by equipment" for one program (core/stations.mjs): on, or back to
+  // the program's own order.
+  'POST /api/rx/order': async (body) => {
+    const id = String(body.program ?? '').slice(0, 60);
+    if (!id) throw new Error('Which program?');
+    return store.update((d) => {
+      d.settings = d.settings ?? {};
+      const all = { ...(d.settings.gymOrder ?? {}) };
+      if (body.on) all[id] = true; else delete all[id];
+      d.settings.gymOrder = all;
+      return { ok: true, on: !!body.on };
+    });
+  },
+
   'POST /api/rx/swap': async (body) => {
     const d = await doc();
     const { reply, writes } = rxSwapAction(rxSnapOf(d), body);

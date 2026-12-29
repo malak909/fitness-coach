@@ -122,11 +122,16 @@ function fullSnapshot() {
     // the equipment settings would be write-only — stored, read back by the
     // settings screen, and ignored by every loading call.
     // And the bar-lift numbers typed on the Reference tab (core/match.mjs).
-    settings: { equipment: storedEquipment(), matchLifts: storedMatch() },
+    // And which programs are grouped by equipment (core/stations.mjs).
+    settings: { equipment: storedEquipment(), matchLifts: storedMatch(), gymOrder: storedOrder() },
   };
 }
 
 /** The bar-lift numbers typed on the Reference tab: { bench: { weight, date } }. */
+function storedOrder() {
+  try { const v = JSON.parse(setting('gymOrder', '{}')); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; }
+}
+
 function storedMatch() {
   try { const v = JSON.parse(setting('matchLifts', '{}')); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; }
 }
@@ -663,6 +668,16 @@ const routes = {
     slot: url.searchParams.get('slot'),
     date: url.searchParams.get('date') || todayISO(),
   }),
+
+  // "Group by equipment" for one program: on, or back to the program's order.
+  'POST /api/rx/order': (body) => {
+    const id = String(body.program ?? '').slice(0, 60);
+    if (!id) throw new Error('Which program?');
+    const all = storedOrder();
+    if (body.on) all[id] = true; else delete all[id];
+    putSetting('gymOrder', JSON.stringify(all));
+    return { ok: true, on: !!body.on };
+  },
 
   'POST /api/rx/swap': (body) => {
     const block = requireBlock();

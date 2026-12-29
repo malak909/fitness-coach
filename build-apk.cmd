@@ -40,6 +40,7 @@ echo   [2/3] Checking the rules engine...
 "!NODE_EXE!" selftest-progress.mjs >nul || goto :fail
 "!NODE_EXE!" selftest-own.mjs >nul || goto :fail
 "!NODE_EXE!" selftest-match.mjs >nul || goto :fail
+"!NODE_EXE!" selftest-stations.mjs >nul || goto :fail
 
 echo   [3/3] Building the APK...
 pushd android

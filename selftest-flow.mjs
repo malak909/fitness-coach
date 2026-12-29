@@ -7,14 +7,18 @@
 
 // ---- a stand-in for the page -------------------------------------------
 const store = new Map();
-globalThis.localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)) };
+globalThis.localStorage = {
+  getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k),
+};
 globalThis.window = { scrollTo() {} };
 globalThis.requestAnimationFrame = (f) => f();
 
 function el(tag, props = {}, kids = []) {
   const n = {
     tag, cls: '', text: '', on: {}, attrs: {}, kids: [], isConnected: true, checked: false, disabled: false,
-    classList: { toggle() {} },
+    classList: { toggle(c, on) { n.flags[c] = !!on; } }, flags: {},
+    setAttribute(k, v) { n.attrs[k] = String(v); },
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 220, height: 220 }),
     addEventListener(k, f) { n.on[k] = f; },
     append(...c) { for (const x of c) if (x != null && x !== false) n.kids.push(x); },
     set innerHTML(v) { n.kids = []; n.html = v; },
@@ -43,7 +47,7 @@ const tap = async (root, label) => {
 };
 const collapsible = (title, body) => el('div', { class: 'card tight' }, [el('strong', { text: title }), body]);
 
-const { mountFlow, flowToday, resetFlow, pickNow, restSeconds, loadBox } = await import('./app/flow.js');
+const { mountFlow, flowToday, resetFlow, pickNow, restSeconds, loadBox, restAfter, dialSeconds, dialSvg, savedRest, DIAL } = await import('./app/flow.js');
 mountFlow({ el, collapsible });
 
 let pass = 0, fail = 0;
@@ -210,6 +214,124 @@ ok('rest with no number: the fallback', restSeconds('as needed') === 75 && restS
   logged.chest = 1;
   root = draw();
   ok('reopened mid-workout: straight to the card it was on', cards.join() === 'chest' && !button(root, 'Start workout'));
+}
+
+// ---- a superset: either one first, and the rest when the round is level ----
+{
+  const it = (id, logged, group, restSec = 45) => ({ id, logged, target: 4, done: logged >= 4, group, restSec, restWord: 'Rest · 30 to 60 seconds' });
+  let items = [it('1A', 0, 's1'), it('1B', 0, 's1'), it('2A', 0, 's2'), it('2B', 0, 's2')];
+  ok('lead: B picked to go first is the one on screen', pickNow(items, '1B', '1B').id === '1B');
+  ok('lead: without it, A opens the round', pickNow(items, '1B').id === '1A');
+  ok('lead: it only counts inside its own superset', pickNow(items, '2A', '1B').id === '2A');
+
+  items = [it('1A', 1, 's1'), it('1B', 0, 's1')];
+  ok('rest: none after A while B is a set behind', restAfter(items, items[0], pickNow(items, '1A')) === null);
+  items = [it('1A', 1, 's1'), it('1B', 1, 's1')];
+  ok('rest: after B, the round is level', restAfter(items, items[1], pickNow(items, '1B'))?.sec === 45);
+  items = [it('1A', 0, 's1'), it('1B', 1, 's1')];
+  ok('rest: B first, none after B', restAfter(items, items[1], pickNow(items, '1B')) === null);
+  items = [it('1A', 1, 's1'), it('1B', 1, 's1')];
+  ok('rest: B first, the rest comes after A', restAfter(items, items[0], pickNow(items, '1A'))?.sec === 45);
+  items = [it('1A', 4, 's1'), it('1B', 4, 's1'), it('2A', 0, 's2'), it('2B', 0, 's2')];
+  ok('rest: after the last round, before the next superset', restAfter(items, items[0], pickNow(items, '1A'))?.sec === 45);
+  ok('rest: nothing left, no rest', restAfter([it('1A', 4, 's1')], it('1A', 4, 's1'), null) === null);
+  const circuit = [it('x', 1, 'c', 0), it('y', 1, 'c', 0)];
+  ok('rest: a circuit with no rest still has none', restAfter(circuit, circuit[1], circuit[0]) === null);
+  const single = { id: 'a', logged: 1, target: 3, done: false, group: null, restSec: 90, restWord: 'Rest · about 90 seconds' };
+  ok('rest: a single lift rests its own time', restAfter([single], single, single)?.sec === 90);
+}
+
+// ---- the dial -----------------------------------------------------------
+ok('dial: straight up is five minutes', dialSeconds(0, -80) === 300);
+ok('dial: a quarter turn is 1:15', dialSeconds(80, 0) === 75);
+ok('dial: half way is 2:30', dialSeconds(0, 80) === 150);
+ok('dial: three quarters is 3:45', dialSeconds(-80, 0) === 225);
+ok('dial: the first click is 15 seconds', dialSeconds(Math.sin(Math.PI / 10) * 80, -Math.cos(Math.PI / 10) * 80) === 15);
+ok('dial: every position is a 15-second step from 0:15 to 5:00', (() => {
+  for (let d = 0; d < 360; d++) {
+    const v = dialSeconds(Math.sin(d * Math.PI / 180) * 90, -Math.cos(d * Math.PI / 180) * 90);
+    if (v < DIAL.min || v > DIAL.max || v % DIAL.step) return false;
+  }
+  return true;
+})());
+ok('dial: drawn with a ring, an arc and a knob', /dial-track/.test(dialSvg(75)) && /dial-arc/.test(dialSvg(75)) && /dial-knob/.test(dialSvg(75)));
+
+// ---- the superset on screen, and the rest you set yourself --------------
+{
+  resetFlow(); store.clear();
+  store.set(`fc-wu:${new Date().toISOString().slice(0, 10)}`, 'skip');
+  const logged = { a1: 0, b1: 0, a2: 0, b2: 0 };
+  let cards = [], peeks = [];
+  const spec = () => ({
+    id: 'grind:1:2',
+    head: { label: 'Next in order', title: 'Workout 2', sub: '4 lifts' },
+    picker: () => el('div'), picked: false, warmup: null,
+    items: [['a1', '1A', 's1'], ['b1', '1B', 's1'], ['a2', '2A', 's2'], ['b2', '2B', 's2']].map(([id, no, g]) => ({
+      id, no, title: 'Lift ' + no, short: 'Lift ' + no, line: '2 sets', done: logged[id] >= 2, logged: logged[id], target: 2,
+      group: g, groupLabel: 'Superset ' + g.slice(1), restSec: 45, restWord: 'Rest · 30 to 60 seconds', lastLine: '50 lb × 10',
+      card: () => { cards.push(id); return el('div', { class: 'card' }, [el('button', { text: `Log ${id}` })]); },
+      peek: (ctx) => {
+        peeks.push(id);
+        return el('div', { class: 'card flow-peek' }, [ctx.onLead ? el('button', { text: `${ctx.leadText}: ${id}`, onclick: ctx.onLead }) : null]);
+      },
+    })),
+    finish: null,
+  });
+  const draw = () => { cards = []; peeks = []; return flowToday(spec()); };
+  const upNext = (root) => textOf(walk(root).filter((n) => n.cls === 'card flow-list').pop() ?? {});
+
+  let root = draw();
+  await tap(root, 'Start workout');
+  ok('superset: A is open and B is folded beside it', cards.join() === 'a1' && peeks.join() === 'b1' && /Now · 1 of 4 · Superset 1/.test(textOf(root)));
+  ok('superset: B is not also listed under Up next', !/Lift 1B/.test(upNext(root)) && /Lift 2A/.test(upNext(root)));
+  ok('superset: B offers to go first', !!button(root, 'Do this one first: b1'));
+
+  cards = []; peeks = [];
+  await tap(root, 'Do this one first: b1');
+  ok('B first: B is open, A is folded', cards.join() === 'b1' && peeks.join() === 'a1');
+  logged.b1 = 1; root = draw();
+  ok('B first: no rest after B, straight to A', cards.join() === 'a1' && peeks.join() === 'b1' && !walk(root).some((n) => n.cls === 'flow-dial'));
+  ok('B first: B, a set ahead, has no "first" button', !button(root, 'Do this one first: b1'));
+  logged.a1 = 1; root = draw();
+  const dial = walk(root).find((n) => n.cls === 'flow-dial');
+  ok('round level: the rest, as a dial, at the program\'s time', !!dial && cards.length === 0 && /Rest · 30 to 60 seconds/.test(textOf(root)) && /0:4[45]/.test(textOf(dial)));
+  ok('rest: the next card names its partner and where it stands', /With it: Lift 1B · 1 of 2 sets done/.test(textOf(root)));
+  const start = () => walk(root).find((n) => n.cls.includes('flow-rest-start'));
+  ok('rest: running by itself, so no Start button', start().hidden === true && !!button(root, 'Skip'));
+
+  // turn the dial to 1:15 and start it
+  await dial.on.pointerdown({ clientX: 202, clientY: 110, pointerId: 1 });
+  ok('dial turned: it stops at 1:15 and asks for Start', /1:15/.test(textOf(dial)) && start().hidden === false && start().text === 'Start 1:15' && dial.flags.setting === true);
+  ok('dial turned: nothing is saved until Start', savedRest('fc-rest:grind:45') === null);
+  // a drag does not jump across the top
+  await dial.on.pointermove({ clientX: 110, clientY: 202, pointerId: 1 });  // round the bottom
+  await dial.on.pointermove({ clientX: 18, clientY: 110, pointerId: 1 });   // up the left side
+  await dial.on.pointermove({ clientX: 110, clientY: 18, pointerId: 1 });   // straight up
+  await dial.on.pointermove({ clientX: 138, clientY: 22, pointerId: 1 });   // just past the top
+  ok('dial dragged past the top: it stays at five minutes', start().text === 'Start 5:00');
+  await dial.on.pointerup({ pointerId: 1 });
+  await dial.on.pointerdown({ clientX: 202, clientY: 110, pointerId: 2 });
+  await dial.on.pointerup({ pointerId: 2 });
+  await tap(root, '+15 sec');
+  ok('+15 sec: one click more on the dial', start().text === 'Start 1:30');
+  await tap(root, '−15 sec');
+  await start().on.click({});
+  ok('Start: it runs from 1:15 and that is saved', savedRest('fc-rest:grind:45') === 75 && start().hidden === true && /1:1[45]/.test(textOf(dial)) && /Your rest: 1:15\./.test(textOf(root)));
+
+  // the next rest opens at the saved time
+  cards = [];
+  await tap(root, 'Skip');
+  logged.a1 = 2; root = draw();
+  logged.b1 = 2; root = draw();
+  ok('the next rest: starts at your 1:15, not the program\'s 45 seconds', /1:1[45]/.test(textOf(walk(root).find((n) => n.cls === 'flow-dial'))));
+  ok('the next rest: the program\'s time is one tap away', !!button(root, 'Use the program\'s 0:45'));
+  await tap(root, 'Use the program\'s 0:45');
+  ok('back to the program\'s time: saved figure gone, clock at 0:45', savedRest('fc-rest:grind:45') === null && /0:4[45]/.test(textOf(walk(root).find((n) => n.cls === 'flow-dial'))));
+
+  // a finished partner still shows, folded, with no "first" button
+  await tap(root, 'Skip');
+  logged.a2 = 2; logged.b2 = 1; root = draw();
+  ok('one half finished: the other is open and the finished one is still shown', cards.join() === 'b2' && peeks.join() === 'a2' && !button(root, 'Do this one first: a2'));
 }
 
 resetFlow();

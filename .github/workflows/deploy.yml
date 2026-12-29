@@ -89,6 +89,9 @@ jobs:
       - name: Check machine match
         run: node selftest-match.mjs
 
+      - name: Check gym flow
+        run: node selftest-stations.mjs
+
       - name: Make sure no personal details are being published
         run: |
           if grep -rniE 'clay kaserne|wiesbaden|malak' dist/; then

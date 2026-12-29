@@ -12,7 +12,12 @@
 //   - the last set of an exercise can be a drop set or a rest-pause, so the
 //     card names the weight to drop to, and spells the steps out when that
 //     set is the next one;
-//   - Daily Grind is supersets, so its cards come in pairs under one heading.
+//   - Daily Grind is supersets, so its cards come in pairs under one heading:
+//     the one to do now open, its partner folded down beside it (what it is
+//     loaded with, what is logged on it, its own "Change exercise"), and
+//     either one can open the round;
+//   - a workout can be put in the order that keeps each piece of equipment
+//     together (core/stations.mjs), one tap on the start screen.
 //
 // One file serves both programs; `program` says which ('grind' | 'shred').
 
@@ -129,6 +134,29 @@ export async function viewRxToday(program) {
   const weekNote = () => (day.weekNote
     ? el('div', { class: 'card tight' }, [el('p', { class: 'small', style: 'margin:0', text: day.weekNote })])
     : null);
+  // Group by equipment: offered when it would change today's order, and
+  // undone from the same place. It stays on for this program until turned off.
+  const gymFlow = () => {
+    const g = day.gymFlow;
+    if (!g || (!g.on && !g.changes)) return null;
+    const set = async (on) => {
+      try {
+        await api('/api/rx/order', { program, on }, 'POST');
+        v.draft.clear();
+        toast(on ? 'Grouped by equipment.' : 'Back to the program\'s order.', 'ok');
+        render();
+      } catch (e) { toast(e.message, 'stop'); }
+    };
+    return el('div', { class: 'card tight gym-flow' }, [
+      el('div', { class: 'flow-label' + (g.on ? ' accent' : ''), text: g.on ? 'Grouped by equipment' : 'Gym flow' }),
+      el('p', { class: 'small', style: 'margin:4px 0 8px', text: g.text
+        ?? 'Today\'s order already keeps each piece of equipment together, so nothing moved.' }),
+      el('button', {
+        class: 'btn sm', text: g.on ? 'Use the program\'s order' : 'Group by equipment',
+        onclick: () => set(!g.on),
+      }),
+    ]);
+  };
   wrap.append(flowToday({
     id: `${program}:${day.week}:${day.n}`,
     head: {
@@ -159,7 +187,10 @@ export async function viewRxToday(program) {
     } : null,
     reopened: day.thisWorkoutDone,
     reopenedNote: `${day.label} is finished. Fixing, deleting or adding a set works its weights out again.`,
-    startExtras: [weekNote, () => collapsible(`Today: ${day.head.reps} reps · ${day.head.techLabel}`, how(), true)],
+    // Not once a set is in: the order does not move under a workout in progress.
+    // (The grouping card sits last, straight above the list it reorders.)
+    startExtras: [weekNote, () => collapsible(`Today: ${day.head.reps} reps · ${day.head.techLabel}`, how(), true),
+      day.progress.setsLogged ? null : gymFlow].filter(Boolean),
     endExtras: [
       () => collapsible(`Today: ${day.head.reps} reps · ${day.head.techLabel}`, how()),
       () => collapsible(day.cooldown.title, el('p', { class: 'small', text: day.cooldown.text })),
@@ -182,7 +213,7 @@ function slotItem(program, day, slot) {
     short: slot.name,
     line: `${slot.sets} sets × ${slot.repTarget} reps`,
     sub: slot.load === 'bw' || slot.load === 'band' || w == null ? null : `${fmt(w)} lb`,
-    kit: KIT[slot.load] ?? null,
+    kit: slot.station ?? KIT[slot.load] ?? null,
     done: slot.setsRemaining === 0,
     logged: slot.logged.length,
     target: slot.sets,
@@ -191,12 +222,14 @@ function slotItem(program, day, slot) {
     groupLabel: paired ? `Superset ${slot.group}` : null,
     // Shortcut to Shred fills the minute between sets with cardio; a program
     // built in the app is plain straight sets.
-    restSec: paired ? (slot.pos === 'A' ? 0 : 45) : (program === 'shred' ? 60 : 90),
+    // (When the rest comes is the flow's call: once the round is level.)
+    restSec: paired ? 45 : (program === 'shred' ? 60 : 90),
     restWord: paired ? 'Rest · 30 to 60 seconds' : program === 'shred' ? 'Cardio · 1 minute, then the next set' : 'Rest · about 90 seconds',
     lastLine: last ? `${last.weight != null ? fmt(last.weight) + ' lb × ' : ''}${fmt(last.reps)}${last.weight == null ? ' reps' : ''}` : null,
     coach: d.coach,
     loadText: slot.breakdown?.plain ?? (w != null ? `${fmt(w)} lb` : slot.load === 'bw' ? 'Bodyweight' : null),
     card: () => liftCard(program, day, slot),
+    peek: paired ? (ctx) => liftCard(program, day, slot, ctx) : undefined,
   };
 }
 
@@ -241,13 +274,15 @@ function switcher(program, day) {
   return el('div', { class: 'card tight' }, day.weeks > 1 ? [row('Week', weeks), row(day.unit, days)] : [row(day.unit, days)]);
 }
 
-function liftCard(program, day, slot) {
+// `peek` is set for the other half of a superset: { onLead, leadText }. The
+// card is then folded down to what is needed while its partner is being done.
+function liftCard(program, day, slot, peek = null) {
   const { el, api, toast, render } = C;
   const v = screenOf(program);
   const { id, d } = draftOf(v, day, slot);
   const allDone = slot.setsRemaining === 0;
-  const card = el('div', { class: 'card' + (allDone ? ' tight' : '') });
-  const redraw = () => card.replaceWith(liftCard(program, day, slot));
+  const card = el('div', { class: 'card' + (allDone || peek ? ' tight' : '') + (peek ? ' flow-peek' : '') });
+  const redraw = () => card.replaceWith(liftCard(program, day, slot, peek));
 
   card.append(el('div', { class: 'spread' }, [
     el('strong', { style: 'font-size:15px', text: `${slot.tag} · ${slot.name}` }),
@@ -295,6 +330,34 @@ function liftCard(program, day, slot) {
     return card;
   }
 
+  // The other half of the superset: its weight, its sets so far, and the two
+  // things worth doing from here (start with it, or change it).
+  if (peek) {
+    const mate = day.slots.find((s) => s.group === slot.group && s !== slot);
+    const turn = allDone ? 'All sets done.'
+      : mate && mate.logged.length > slot.logged.length ? `Straight after ${mate.tag}, no rest.`
+      : mate && mate.logged.length < slot.logged.length ? `Done for this round. ${mate.tag} is next.`
+      : `After ${mate?.tag ?? 'the other one'}, no rest.`;
+    const load = slot.breakdown?.plain ?? (slot.weight != null ? `${fmt(slot.weight)} lb` : slot.load === 'bw' ? 'Bodyweight' : null);
+    card.append(el('div', { class: 'small', style: 'margin-top:4px', text:
+      [load, `${slot.sets} × ${slot.repTarget}`].filter(Boolean).join(' · ') }));
+    card.append(el('div', { class: 'small muted', text: turn }));
+    if (slot.swap?.note && !slot.logged.length) card.append(el('div', { class: 'small muted', text: slot.swap.note }));
+    for (const s of slot.logged) {
+      if (d.editing?.id === s.id) { card.append(setEditor(program, v, id, slot, s, d, redraw)); continue; }
+      card.append(loggedRow(s, d, redraw));
+    }
+    const acts = [
+      peek.onLead ? el('button', { class: 'btn sm', text: peek.leadText, 'aria-label': `${peek.leadText}: ${slot.name}`, onclick: peek.onLead }) : null,
+      slot.canSwap && !slot.swap ? el('button', {
+        class: 'btn sm', text: 'Change exercise', 'aria-label': `Change exercise: ${slot.name}`,
+        onclick: () => { d.picking = true; d.felt = null; redraw(); },
+      }) : null,
+    ].filter(Boolean);
+    if (acts.length) card.append(el('div', { class: 'flow-minor' }, acts));
+    return card;
+  }
+
   // Plates, the dumbbell rack or the pin: the weight is picked the way it is loaded.
   const pk = hasWeight(slot, d.weight) ? pickerKind(slot, C.equipment?.()) : null;
   if (d.weighing && pk) {
@@ -308,8 +371,8 @@ function liftCard(program, day, slot) {
 
   // The dose, and what comes straight after a set.
   const then = slot.group == null ? (program === 'shred' ? '1 min of cardio after each set' : 'rest about 90 sec')
-    : slot.pos === 'A' ? `then straight to ${slot.partner?.tag ?? 'B'}`
-    : 'then rest 30–60 sec';
+    : mateBehind(day, slot) ? `then straight to ${slot.partner?.tag ?? 'the other one'}`
+    : 'then rest';
   card.append(el('div', { class: 'small', style: 'margin-top:4px', text:
     `${slot.sets} sets × ${slot.repTarget} reps · ${then}` }));
   if (d.how && (slot.cue || slot.note)) {
@@ -365,19 +428,7 @@ function liftCard(program, day, slot) {
       card.append(setEditor(program, v, id, slot, s, d, redraw));
       continue;
     }
-    card.append(el('button', {
-      class: 'logged-row',
-      style: 'display:flex;width:100%;justify-content:space-between;align-items:center;gap:8px;'
-        + 'margin:3px 0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;'
-        + 'background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;min-height:44px',
-      'aria-label': `Set ${s.setIndex}: tap to fix or delete`,
-      onclick: () => { d.editing = { id: s.id, weight: s.weight, reps: s.reps, confirmDelete: false }; redraw(); },
-    }, [
-      el('span', { class: 'small', text:
-        `✓ ${s.weight != null ? fmt(s.weight) + ' lb × ' : ''}${fmt(s.reps)}${s.weight == null ? ' reps' : ''}`
-        + `${s.pain >= 4 ? ` · pain ${s.pain}/10` : ''}` }),
-      el('span', { class: 'small muted', style: 'flex:0 0 auto', text: 'fix ✎' }),
-    ]));
+    card.append(loggedRow(s, d, redraw));
   }
 
   if (d.coach) card.append(el('p', { class: 'small', style: 'margin:6px 0 0;color:var(--accent)', text: d.coach }));
@@ -452,6 +503,30 @@ function liftCard(program, day, slot) {
     }) : null,
   ]));
   return card;
+}
+
+// One logged set. Tap it to fix or delete it.
+function loggedRow(s, d, redraw) {
+  const { el } = C;
+  return el('button', {
+    class: 'logged-row',
+    style: 'display:flex;width:100%;justify-content:space-between;align-items:center;gap:8px;'
+      + 'margin:3px 0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;'
+      + 'background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;min-height:44px',
+    'aria-label': `Set ${s.setIndex}: tap to fix or delete`,
+    onclick: () => { d.editing = { id: s.id, weight: s.weight, reps: s.reps, confirmDelete: false }; redraw(); },
+  }, [
+    el('span', { class: 'small', text:
+      `✓ ${s.weight != null ? fmt(s.weight) + ' lb × ' : ''}${fmt(s.reps)}${s.weight == null ? ' reps' : ''}`
+      + `${s.pain >= 4 ? ` · pain ${s.pain}/10` : ''}` }),
+    el('span', { class: 'small muted', style: 'flex:0 0 auto', text: 'fix ✎' }),
+  ]);
+}
+
+// In a superset: the partner still owes this round's set, so it is next with no rest.
+function mateBehind(day, slot) {
+  const mate = day.slots.find((s) => s.group === slot.group && s !== slot);
+  return !!mate && mate.setsRemaining > 0 && mate.logged.length <= slot.logged.length;
 }
 
 // Same editor as the other programs: steppers, Save, two-tap Delete, Cancel.
